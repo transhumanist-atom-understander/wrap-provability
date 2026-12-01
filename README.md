@@ -130,8 +130,8 @@ Lean has it. `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, then `∧`, `
 `(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't parse, but `¬(□p ≺ □q)` does. Each method raises
 `ValueError` if its sentence doesn't parse.
 
-A tableau can be very large, and Lean is given as long as it takes to build one, unless the
-`Decider` has a timeout, in seconds, for each thing that is asked of it:
+A tableau can be very large, so a `Decider` has a timeout, in seconds, for each thing that is
+asked of it: a second, unless it is given another, or `None` for as long as it takes.
 
 ```python
 with Decider("/path/to/decide-provability", timeout=10) as d:
@@ -142,8 +142,13 @@ with Decider("/path/to/decide-provability", timeout=10) as d:
     d.closed("□(□p → p) → □p")     # True: the Decider is as it was
 ```
 
-A method raises `TimeoutError` if Lean takes longer than that. The REPL is killed then, since
-there is no other way to stop it, and started again, which takes a second. A sentence whose
+A method raises `TimeoutError` if Lean takes longer than that. Lean is given the timeout with
+the tableau, and stops by itself: it looks at the clock as it builds the tableau, and as it
+prints it or takes the models from it, and gives up a few hundredths of a second after its
+time has passed, so the next request finds the REPL as it was. Nothing stops Lean from outside
+short of killing it, and that is what is done where it doesn't look at the clock, which is in
+anything but a tableau, or if it has not stopped a second after the timeout: the REPL is
+killed then, and started again, which takes a second more. A sentence whose
 tableau is too large can still be settled: a non-theorem by a model written by hand, which
 `satisfied` checks with no tableau, and a theorem `A → B` by a lemma `L`, from the tableaux of
 `A → L` and `A ∧ L → B`.
@@ -174,7 +179,9 @@ also has Lean read the Lean files of some tableaux and print them again, which m
 file: nothing else reads one.
 
 `tests/test_timeout.py` gives a `Decider` a second for a tableau that takes much longer, and
-checks that it raises `TimeoutError` and is as it was after.
+checks that it raises `TimeoutError`, whatever was asked of the tableau, and is as it was
+after, with the REPL it had; that the sentence is tried again when it is asked again; and that
+a request which doesn't stop by itself is killed, with the `Decider` as it was after that too.
 
 `tests/test_models.py` is about models. It has the decider check each model that an open
 tableau describes, for the non-theorems of both lists and for sentences at random: the sentence

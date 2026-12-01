@@ -46,6 +46,13 @@ def _math(tex):
     return re.sub(r"\\ensuremath\{((?:[^{}]|\{[^{}]*\})*)\}", bare, tex)
 
 
+#: What the decider fails with when a tableau's time is up: its `Tableau.outOfTime`.
+OUT_OF_TIME = "out of time"
+
+#: The seconds past its timeout that Lean has to stop a tableau itself, before it is killed.
+SPARE = 1
+
+
 class LeanError(Exception):
     """Lean rejected the source: the message is its errors."""
 
@@ -64,11 +71,15 @@ class Decider(LeanServer):
     `∧`, `∨`, `→`, `↔`, each associating to the right. Each method raises `ValueError` if its
     sentence doesn't parse.
 
-    `timeout` is how many seconds Lean is given for each thing that is asked of it, and by
-    default it is given as long as it takes. A tableau can be very large, so with a timeout a
-    method raises `TimeoutError` if Lean takes longer than that. The REPL is killed then, since
-    there is no other way to stop it, and started again, which takes a second: the `Decider`
-    is as it was, for the next request."""
+    `timeout` is how many seconds Lean is given for each thing that is asked of it, by default
+    one, and with `None` it is given as long as it takes. A tableau can be very large, so a
+    method raises `TimeoutError` if Lean takes longer than that. Lean is given the timeout with
+    the tableau, and stops itself: as it builds the tableau, and as it prints it or takes the
+    models from it, it looks at the clock, and gives up when the time has passed, some
+    hundredths of a second after. The `Decider` is as it was, for the next request. Nothing
+    stops Lean from outside but killing it, so that is what is done where it doesn't look at
+    the clock, which is anywhere but in a tableau, or if it has not stopped itself a second
+    after the timeout: the REPL is killed, and started again, which takes a second more."""
 
     def __init__(self, project, timeout=1):
         # `LeanServer.__del__` kills the REPL, and would fail for want of `_proc` if the build
@@ -88,7 +99,8 @@ class Decider(LeanServer):
         environment `env` left off; raises `LeanError` with Lean's errors. Lean is given
         `timeout` seconds for it, if that is not `None`: past that `lean-interact` kills the
         REPL, so it is started again here, with the library imported, and `TimeoutError` is
-        raised."""
+        raised. It is raised too if Lean's error is that a tableau's time was up, which Lean
+        stopped at by itself."""
         try:
             reply = self.run(Command(cmd=source, env=env), timeout=timeout)
         except TimeoutError:
@@ -98,31 +110,43 @@ class Decider(LeanServer):
         if isinstance(reply, REPLError):
             raise LeanError(reply.message)
         if errors := reply.get_errors():
+            if [m.data for m in errors] == [OUT_OF_TIME]:
+                # `lean-interact` has the REPL keep its reply to each request, by the
+                # environment it was made in, and give it again for the same request there,
+                # without evaluating it: so this timeout would be the reply to the same
+                # sentence from now on, at once. The environment that the reply left is the
+                # library's again, under a number that nothing has been asked in.
+                self._library = reply.env
+                raise TimeoutError(f"Lean took more than {self._timeout} seconds, and stopped")
             raise LeanError("\n".join(m.data for m in errors))
         return reply
 
-    def _eval(self, command):
+    def _eval(self, command, spare=0):
         """What `#eval command` prints, where `command` is of a sentence; raises `ValueError`
         with the parse error if the sentence doesn't parse, and `TimeoutError` if Lean takes
-        longer than the timeout."""
+        longer than the timeout, or `spare` seconds longer, for a command that Lean stops at
+        the timeout itself."""
+        timeout = None if self._timeout is None else self._timeout + spare
         try:
-            reply = self._run(f"#eval {command}", self._library, self._timeout)
+            reply = self._run(f"#eval {command}", self._library, timeout)
         except LeanError as e:
             raise ValueError(str(e)) from None
         return "".join(m.data for m in reply.messages if m.severity == "info")
 
-    def _printed(self, command):
+    def _printed(self, command, spare=0):
         """What `command` prints, where it prints a string literal that Lean has quoted, which
         is on one line: the REPL takes time that is quadratic in the lines of what is printed,
-        minutes for a tableau of 100,000."""
+        minutes for a tableau of 100,000. `spare` is as for `_eval`."""
         escapes = {"n": "\n", "t": "\t"}
-        literal = self._eval(command)
+        literal = self._eval(command, spare)
         return re.sub(r"\\(x[0-9a-f]{2}|.)", lambda m: chr(int(m[1][1:], 16)) if len(m[1]) == 3 else escapes.get(m[1], m[1]), literal[1:-1])
 
     def _decide(self, sentence, show):
         """What the Lean function `show` makes of the tableau for `sentence`, which Lean builds
-        for it."""
-        return self._printed(f"Tableau.decide {json.dumps(sentence, ensure_ascii=False)} (String.quote ∘ {show})").strip()
+        for it. Lean is given the timeout, in milliseconds, to stop at by itself, and 0 for
+        none, and a second to spare before it is killed."""
+        ms = 0 if self._timeout is None else max(1, round(1000 * self._timeout))
+        return self._printed(f"Tableau.decide {json.dumps(sentence, ensure_ascii=False)} (String.quote ∘ {show}) (ms := {ms})", SPARE).strip()
 
     def _latex(self, letters):
         """The sentence letters `letters`, with their Greek letters and other such characters

@@ -91,15 +91,29 @@ first, or that there are none.
     d.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}] }")   # None: one world below is not enough
 ```
 
-A frame is written as a model is, and only its worlds are looked at, whatever it has for
-letters and orders. What comes back is a model, a Lean term that `satisfied` and `model_tex`
-take, in which the sentence holds, or `None` if the frame has no such model: the search tries
-every way the sentence can hold there. So a sentence is shown not to be a theorem by a model of
-its negation, on a frame that is guessed, where the tableau is too large to build; and a
-sentence that defines its letters, as `⊡(R ↔ □¬R ≼ □R)` does, has those worked out for the
-frame. A frame of a few worlds is searched in a few hundredths of a second, and one of six or
-seven can take longer than any timeout, for a long sentence: `model_on` raises `TimeoutError`
-then, as a tableau does.
+A frame is written as a model is, and what comes back is a model, a Lean term that `satisfied`
+and `model_tex` take, in which the sentence holds, or `None` if the frame has no such model:
+the search tries every way the sentence can hold there. So a sentence is shown not to be a
+theorem by a model of its negation, on a frame that is guessed, where the tableau is too large
+to build; and a sentence that defines its letters, as `⊡(R ↔ □¬R ≼ □R)` does, has those worked
+out for the frame.
+
+What the frame has at a world is given of the model. Each of its `letters` is a sentence that
+is to hold at that world, so `"p"` says that the letter holds there and `"¬p"` that it doesn't,
+and any other sentence can be written there too. Its `order` is to be the order of the boxed
+formulas in it. A world with nothing written is left to the search.
+
+```python
+    d.model_on("p ∨ q", "{}")                              # '{ letters := ["p"] }'
+    d.model_on("p ∨ q", '{ letters := ["¬p"] }')           # '{ letters := ["q"] }'
+    d.model_on("□p ≼ □q", '{ order := [["□q"], ["□p"]] }')  # None
+```
+
+A frame of a few worlds is searched in a few hundredths of a second, and one of six or seven
+can take longer than any timeout, for a long sentence: `model_on` raises `TimeoutError` then,
+as a tableau does. What is given is what makes such a search short. A sentence of two programs
+that each search for three proofs has its model on a frame of six worlds found in most of a
+minute with nothing given, and in a twentieth of a second with the letters of each world.
 
 Every such term is a model of R⁻, [as the decider's README
 has it](https://github.com/transhumanist-atom-understander/decide-provability#models), so there
@@ -205,7 +219,8 @@ after, with the REPL it had; that the sentence is tried again when it is asked a
 a request which doesn't stop by itself is killed, with the `Decider` as it was after that too.
 
 `tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
-non-theorem on the frame of each of its countermodels, which must be found, and of each theorem
+non-theorem on each of its countermodels, as a frame with letters and orders given, which must
+be found, and of each theorem
 on frames at random, where there must be none; and for sentences and models at random, it
 checks that the model found on a model's frame is one, and that one is found where the model
 at random is one, as `tests/witness_semantics.py` has it.

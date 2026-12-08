@@ -1,9 +1,9 @@
 """Models on a frame: `model_on` is given a sentence and a tree of worlds, and finds letters and
 orders for the worlds with which the sentence holds at the first, or that there are none.
 
-`test_countermodels` asks for a model of the negation of each non-theorem on the frame of each
-model that its tableau describes, where there is one: it is found, and the negation holds in
-it. `test_theorems` asks for one of the negation of each theorem on frames at random, where
+`test_countermodels` asks for a model of the negation of each non-theorem on each model that
+its tableau describes, as a frame with that model's letters and orders given: it is found, and
+the negation holds in it. `test_theorems` asks for one of the negation of each theorem on frames at random, where
 there is none. `test_random` does both for sentences at random, on the frames of models at
 random, and there `witness_semantics` says what a model must do, so that a sentence has a model
 on a frame if it holds in one of the models tried on it.
@@ -67,9 +67,47 @@ def test_by_hand(decider):
     assert decider.model_on("¬□⊥ ∧ □□⊥", "{ sees := [{}] }") == "{ sees := [\n  {} ] }"
 
 
-def test_frame_only(decider):
-    """What the frame has for letters and orders is not looked at."""
-    assert decider.model_on("¬p ∧ □q ≺ □p", '{ letters := ["p"], order := [["□p"], ["□q"]] }') == '{ order := [["□q"], ["□p"]] }'
+def test_given(decider):
+    """What the frame has at a world is given of the model: each of its letters is a sentence
+    that is to hold there, `¬p` as well as `p`, and its order is that of the boxed formulas in
+    it. A world with nothing written is left to the search."""
+    assert decider.model_on("p ∨ q", "{}") == '{ letters := ["p"] }'
+    assert decider.model_on("p ∨ q", '{ letters := ["¬p"] }') == '{ letters := ["q"] }'
+    assert decider.model_on("p ∨ q", '{ letters := ["¬p", "¬q"] }') is None
+    assert decider.model_on("¬p", '{ letters := ["p"] }') is None
+    # a letter that the sentence doesn't have, and a sentence that is not a letter
+    assert decider.model_on("p", '{ letters := ["r", "¬(p ∧ q)"] }') == '{ letters := ["p", "r"] }'
+    assert decider.model_on("◇p", '{ sees := [{ letters := ["¬p"] }, {}] }') == '{ sees := [\n  {},\n  { letters := ["p"] } ] }'
+    assert decider.model_on("◇p", '{ letters := ["□¬p"], sees := [{}, {}] }') is None
+    # an order, of the boxed formulas that are in it: those in none are where the sentence has them
+    assert decider.model_on("□p ≼ □q", '{ order := [["□q"], ["□p"]] }') is None
+    assert decider.model_on("□p ≼ □q", '{ order := [["□q", "□p"]] }') == '{ order := [["□p", "□q"]] }'
+    assert decider.model_on("□r ≺ □p ∧ □p ≼ □q", '{ order := [["□p"], ["□q"]] }') == '{ order := [["□r"], ["□p"], ["□q"]] }'
+    # it is the order of what first holds at the world, as a model's is: □p held above
+    assert decider.model_on("□p ∧ □(□p ≺ □q)", '{ letters := ["¬□q"], sees := [{ order := [["□q"], ["□p"]] }] }') is not None
+
+
+def test_programs(decider):
+    """Two programs that each cooperate on the first of three proofs to be found, with what is
+    assumed of how one of the proofs is come by. Given the letters of each world, the model in
+    which neither acts where two more levels of consistency hold is found at once, on a frame
+    where it takes most of a minute with nothing given; and with the two proofs of cooperation
+    found together, as is assumed besides, those letters have no model."""
+    def program(x, y):
+        a, b, e = f"□□C{y}", f"□(□D{y} ≺ □D{x})", f"□(D{x} → C{y})"
+        return (f"(C{x} ↔ {a} ≼ {b} ∧ {a} ≼ {e}) ∧ (D{x} ↔ {b} ≺ {a} ∨ {e} ≺ {a})"
+                f" ∧ ({e} → □C{y} ≼ {e} ∨ □¬D{x} ≼ {e})")
+    programs = f"({program('₁', '₂')}) ∧ ({program('₂', '₁')})"
+    neither = "¬□□⊥ ∧ ¬(C₁ ∧ C₂)"
+    def world(holding, sees=""):
+        letters = ", ".join(f'"{a}"' if a in holding else f'"¬{a}"' for a in ["C₁", "D₁", "C₂", "D₂"])
+        return f"{{ letters := [{letters}]{', sees := [' + sees + ']' if sees else ''} }}"
+    frame = world([], ", ".join([world(["C₁", "D₂"], world(["C₁", "D₂"])), world(["D₁", "C₂"], world(["D₁", "C₂"])), world(["D₁", "D₂"])]))
+    found = decider.model_on(f"⊡({programs}) ∧ {neither}", frame)
+    assert found is not None and decider.satisfied(f"⊡({programs}) ∧ {neither}", found)
+    assert decider.satisfied("¬C₁ ∧ ¬D₁ ∧ ¬C₂ ∧ ¬D₂ ∧ ◇(C₁ ∧ D₂ ∧ ¬□⊥) ∧ ◇(D₁ ∧ C₂ ∧ ¬□⊥) ∧ ◇(D₁ ∧ D₂)", found)
+    same = "□□C₂ ≼ □□C₁ ∧ □□C₁ ≼ □□C₂"
+    assert decider.model_on(f"⊡({programs} ∧ {same}) ∧ {neither}", frame) is None
 
 
 def test_fixed_point(decider):
@@ -81,9 +119,11 @@ def test_fixed_point(decider):
     assert decider.model_on(f"{rosser} ∧ ¬□⊥ ∧ R", "{ sees := [{}] }") is None
 
 
-@pytest.mark.parametrize("frame", ['{ letters := "p" }', '{ sees := [p] }', "{", "m"])
+@pytest.mark.parametrize("frame", ['{ letters := ["(p"] }', '{ order := [["p"]] }', '{ sees := [{ order := [["□p ≺ □q"]] }] }',
+                                   '{ letters := "p" }', '{ sees := [p] }', "{", "m"])
 def test_frame_error(decider, frame):
-    """A frame has to be a term that Lean reads as a model."""
+    """A frame has to be a term that Lean reads as a model, of sentences and orders of boxed
+    formulas."""
     with pytest.raises(ValueError):
         decider.model_on("p", frame)
 

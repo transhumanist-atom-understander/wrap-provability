@@ -21,6 +21,7 @@ PROGRAM = (
 )
 NO_TIES = f"⊡(¬({A} ≼ {B} ∧ {B} ≼ {A}) ∧ ¬({C} ≼ {D} ∧ {D} ≼ {C}))"
 SLOW = f"{PROGRAM} ∧ {NO_TIES} → C₁ ∨ D₁"
+DEEP = "{ sees := [{ sees := [{ sees := [{ sees := [{}, {}] }, {}] }, {}] }, {}] }"
 HANGS = f"""{{ order := [["{C}"], ["{D}"]], sees := [
   {{ letters := ["C₁"], order := [["{A}"], ["{B}"], ["{C}"], ["{D}"]] }} ] }}"""
 
@@ -47,6 +48,12 @@ def test_timeout():
                 ask(SLOW)
         assert d.models_lean("□p → p") == ["{}"]
         assert "prooftree" in d.tex("□p → p")
+        # A search for a model on a frame stops as a tableau does, where the frame is large; on
+        # the frame of two worlds it finds at once the countermodel that the tableau is too
+        # large to give.
+        with pytest.raises(TimeoutError):
+            d.model_on(f"¬({SLOW})", DEEP)
+        assert not d.satisfied(SLOW, d.model_on(f"¬({SLOW})", "{ sees := [{}] }"))
         # Lean stopped each time, and was not killed: it is the REPL that was started.
         assert d._proc is repl
         # What doesn't look at the clock is killed, and the REPL is another, with the library.

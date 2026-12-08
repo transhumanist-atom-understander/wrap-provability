@@ -216,6 +216,24 @@ class Decider(LeanServer):
         something in an order that isn't a boxed formula."""
         return self._eval(f"Tableau.satisfied {json.dumps(sentence, ensure_ascii=False)} ({model})") == "true"
 
+    def model_on(self, sentence, frame):
+        """A model of `sentence` on the frame of `frame`, as a Lean term, or `None` if the frame
+        has none. A frame is a tree of worlds, written as a model is, a Lean term as `satisfied`
+        takes one, of which only the worlds are looked at, as they are below one another:
+
+            { sees := [{ sees := [{}] }, {}] }
+
+        The model has those worlds, with letters and orders for which `sentence` holds at the
+        first: it is `satisfied` by it. To see that a sentence is not a theorem, ask for a
+        model of its negation. Lean makes the sentence hold a formula at a time, trying each
+        way a formula can hold at a world of the frame, so it finds a model if the frame has
+        one, and the frame has none if it returns `None`. It is given the timeout, as a tableau
+        is, and stops by itself. Raises `ValueError` as `satisfied` does, and `TimeoutError`
+        if the search takes longer than the timeout."""
+        ms = 0 if self._timeout is None else max(1, round(1000 * self._timeout))
+        found = self._printed(f"Tableau.modelOn {json.dumps(sentence, ensure_ascii=False)} ({frame}) (String.quote ∘ Tableau.Model.lean) (ms := {ms})", SPARE)
+        return found or None
+
     def model_tex(self, model):
         """The model `model`, a Lean term as `satisfied` takes one, as a tree of the LaTeX
         package `forest`, which also needs the package `amssymb` and the TikZ library

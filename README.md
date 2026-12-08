@@ -16,6 +16,7 @@ with Decider("/path/to/decide-provability") as d:
     print(d.lean(parikh))              # the tableau as a Lean file
     d.models_lean("□p → p")            # ['{}']: the models of its open branches, as Lean terms
     d.satisfied("□p → p", "{}")        # False: the sentence fails in a model, so it is not a theorem
+    d.model_on("¬(□p → p)", "{}")      # '{}': a model of the sentence on a frame, here of one world
 ```
 
 A tableau is spoken of by its sentence. Nothing is kept of it: Lean builds it for each thing
@@ -79,6 +80,26 @@ holds at a world if `□A` holds there and `□B` doesn't, or was witnessed afte
 if `□A` holds there and `□B` doesn't, or wasn't witnessed before it. So the model above has two
 worlds below its first, where `□p` and `□q` first hold, in one order at one and the other at
 the other.
+
+A model can be looked for, too, on a frame: the worlds are given, as they are below one
+another, and `model_on` finds letters and orders for them with which a sentence holds at the
+first, or that there are none.
+
+```python
+    d.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}, {}] }")
+    # '{ sees := [\n  { order := [["□p"], ["□q"]] },\n  { order := [["□q"], ["□p"]] } ] }'
+    d.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}] }")   # None: one world below is not enough
+```
+
+A frame is written as a model is, and only its worlds are looked at, whatever it has for
+letters and orders. What comes back is a model, a Lean term that `satisfied` and `model_tex`
+take, in which the sentence holds, or `None` if the frame has no such model: the search tries
+every way the sentence can hold there. So a sentence is shown not to be a theorem by a model of
+its negation, on a frame that is guessed, where the tableau is too large to build; and a
+sentence that defines its letters, as `⊡(R ↔ □¬R ≼ □R)` does, has those worked out for the
+frame. A frame of a few worlds is searched in a few hundredths of a second, and one of six or
+seven can take longer than any timeout, for a long sentence: `model_on` raises `TimeoutError`
+then, as a tableau does.
 
 Every such term is a model of R⁻, [as the decider's README
 has it](https://github.com/transhumanist-atom-understander/decide-provability#models), so there
@@ -182,6 +203,12 @@ file: nothing else reads one.
 checks that it raises `TimeoutError`, whatever was asked of the tableau, and is as it was
 after, with the REPL it had; that the sentence is tried again when it is asked again; and that
 a request which doesn't stop by itself is killed, with the `Decider` as it was after that too.
+
+`tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
+non-theorem on the frame of each of its countermodels, which must be found, and of each theorem
+on frames at random, where there must be none; and for sentences and models at random, it
+checks that the model found on a model's frame is one, and that one is found where the model
+at random is one, as `tests/witness_semantics.py` has it.
 
 `tests/test_models.py` is about models. It has the decider check each model that an open
 tableau describes, for the non-theorems of both lists and for sentences at random: the sentence

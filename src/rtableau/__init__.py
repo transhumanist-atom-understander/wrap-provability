@@ -229,8 +229,14 @@ class Decider(LeanServer):
         `p` that the letter holds, `¬p` that it doesn't, and any other sentence is as good. Its
         `order` is to be the order of the boxed formulas in it, those of a list together and
         before those of the next, and those in none are left open. A world with nothing
-        written is left to the search, and the more that is given, the less there is to try:
-        a search that takes a minute can take a hundredth of a second with the letters given.
+        written is left to the search.
+
+        It is the letters that make a search short. With every letter given at every world, or
+        only those that hold, a search that takes a minute takes a tenth of a second or less;
+        orders alone, or one world's letters, leave it as long. `None` comes as fast with the
+        letters given, and says only that those letters have no model, not that the frame has
+        none. And a letter given wrongly is not found out fast: with little else given, the
+        search for a model that isn't there is as long as any.
 
         To see that a sentence is not a theorem, ask for a model of its negation. Lean makes
         the sentence hold a formula at a time, trying each way a formula can hold at a world of

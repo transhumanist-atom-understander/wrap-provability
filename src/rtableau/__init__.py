@@ -53,6 +53,15 @@ OUT_OF_TIME = "out of time"
 SPARE = 1
 
 
+def _argument(premises, conclusion):
+    """The conditional from the conjunction of `premises`, boxdotted, to `conclusion`, or
+    `conclusion` if there are none."""
+    if not premises:
+        return conclusion
+    conjunction = " ∧ ".join(f"({premise})" for premise in premises)
+    return f"⊡({conjunction}) → ({conclusion})"
+
+
 class LeanError(Exception):
     """Lean rejected the source: the message is its errors."""
 
@@ -170,6 +179,38 @@ class Decider(LeanServer):
         """Whether the tableau for `sentence` closes: the sentence is a theorem of R⁻, and of
         GL if it has no comparison, if it does, and not a theorem if it doesn't."""
         return self._decide(sentence, "(toString ·.tree.isClosed)") == "true"
+
+    def follows(self, premises, conclusion):
+        """Whether `conclusion` follows from the sentences `premises`: the tableau closes for
+        the conditional from their conjunction, boxdotted, to the conclusion, so the premises
+        are taken to be true and provable. With no premises, whether `conclusion` is a
+        theorem."""
+        return self.closed(_argument(premises, conclusion))
+
+    def flaw(self, premises, conclusion, lemmas):
+        """What is wrong with a chain of lemmas from `premises` to `conclusion`, or `None` if
+        nothing is. `lemmas` is a list of pairs, each the premises and the conclusion of a
+        lemma, as `follows` takes them. A lemma's premises must each be one of `premises` or
+        the conclusion of a lemma before it, spelled the same, the lemma must follow from
+        them, and the last lemma's conclusion must be `conclusion`. The flaw is the first
+        there is, as a sentence about the lemma, counted from 1."""
+        proved = set(premises)
+        for n, (given, shown) in enumerate(lemmas, 1):
+            for premise in given:
+                if premise not in proved:
+                    return f"lemma {n} has a premise that is not proved before it: {premise}"
+            if not self.follows(given, shown):
+                return f"lemma {n} does not follow from its premises: {shown}"
+            proved.add(shown)
+        if not lemmas:
+            return "there are no lemmas"
+        if lemmas[-1][1] != conclusion:
+            return f"the last lemma is not the conclusion: {lemmas[-1][1]}"
+        return None
+
+    def proved(self, premises, conclusion, lemmas):
+        """Whether the chain `lemmas` proves `conclusion` from `premises`: it has no `flaw`."""
+        return self.flaw(premises, conclusion, lemmas) is None
 
     def tex(self, sentence):
         """The tableau for `sentence` as a `prooftree` of the LaTeX package `prooftrees`."""

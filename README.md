@@ -188,6 +188,46 @@ tableau is too large can still be settled: a non-theorem by a model written by h
 `satisfied` checks with no tableau, and a theorem `A → B` by a lemma `L`, from the tableaux of
 `A → L` and `A ∧ L → B`.
 
+## Chains of lemmas
+
+A theorem whose tableau is too large is proved by lemmas, each with a tableau that is not.
+`follows` takes premises and a conclusion, and says whether the tableau closes for the
+conditional from the premises to the conclusion, with the conjunction of the premises boxdotted:
+they are taken to be true and provable, as the definitions of programs are, and theorems.
+
+```python
+    d.follows(["p", "p → q"], "q")    # True
+    d.follows(["p"], "□p")            # True: the premises are provable
+    d.follows([], "□(□p → p) → □p")   # True: with no premises, a theorem
+```
+
+A chain of lemmas is a list of pairs, each the premises and the conclusion of a lemma, as
+`follows` takes them. `proved` takes the premises of the whole, its conclusion, and the chain,
+and says whether the chain proves the one from the other: each lemma's premises are among
+those of the whole or the conclusions of the lemmas before it, each lemma follows from its
+premises, and the last lemma's conclusion is the conclusion.
+
+```python
+    fairbots = ["C₁ ↔ □□C₂ ≼ □(□D₂ ≺ □D₁)", "D₁ ↔ □(□D₂ ≺ □D₁) ≺ □□C₂",
+                "C₂ ↔ □□C₁ ≼ □(□D₁ ≺ □D₂)", "D₂ ↔ □(□D₁ ≺ □D₂) ≺ □□C₁"]
+    main = "(□□C₁ ∧ □□C₂ ∧ ¬□⊥) → (C₁ ∧ C₂)"
+    persists = ["C₁ → □C₁", "C₂ → □C₂"]
+    chain = [(fairbots, main),
+             (fairbots, persists[0]),
+             (fairbots, persists[1]),
+             ([main] + persists, "¬□⊥ → C₁")]
+    d.proved(fairbots, "¬□⊥ → C₁", chain)        # True
+    d.flaw(fairbots, "¬□⊥ → C₁", chain[:3])      # 'the last lemma is not the conclusion: C₂ → □C₂'
+```
+
+`flaw` says what is wrong with a chain, the first thing that is, or gives `None` for one that
+`proved` accepts. A premise is looked for as it is spelled, so a sentence is best kept in a
+variable and written once. A lemma's conclusion is boxdotted where a later lemma has it as a
+premise, which is sound because the premises of the whole are: what follows from sentences
+that are true and provable is true and provable. So Löb's theorem needs no rule of its own: a
+conclusion `g` follows from the premise `□g → g`, and a chain that has shown `□g → g`, the
+conclusion from its own provability, ends with the lemma `(["□g → g"], "g")`.
+
 ## Setup
 
 Check out the decider. It requires the REPL as a Lake dependency, at the tag for its toolchain,
@@ -212,6 +252,9 @@ its sentences again from Guaspari and Solovay's models of R⁻, by brute force, 
 random too: the two must agree. That search is exponential, so it is for small sentences. It
 also has Lean read the Lean files of some tableaux and print them again, which must give the
 file: nothing else reads one.
+
+`tests/test_chains.py` is about `follows`, `proved` and `flaw`: a chain that proves its
+conclusion, and for each way a chain can fail, one that does, with the flaw that is found.
 
 `tests/test_timeout.py` gives a `Decider` a second for a tableau that takes much longer, and
 checks that it raises `TimeoutError`, whatever was asked of the tableau, and is as it was

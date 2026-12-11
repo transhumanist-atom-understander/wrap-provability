@@ -1,4 +1,4 @@
-"""Witness comparison tableaux, built by Lean.
+"""Witness comparison tableaux, built by Lean, and checked by it.
 
     with Decider(decider) as d:
         d.closed("⊡(Π ↔ □□Π ≺ □Π) → □Π")         # whether its tableau closes, so it is a theorem of R⁻
@@ -6,10 +6,13 @@
         d.sentence_tex("⊡(Π ↔ □□Π ≺ □Π) → □Π")   # the sentence in LaTeX
         d.models_tex("□p → p")                    # the models of its open branches as LaTeX trees
         d.models_lean("□p → p")                   # the same models as Lean terms
-        d.lean("□p → p")                          # the tableau as a Lean file
+        t = d.lean("□p → p")                      # the tableau as a Lean file
 
         d.satisfied("□p → p", "{}")               # whether the sentence holds in a model: a Lean term
         d.model_tex("{}")                         # the model as a LaTeX tree
+
+    with Verifier(verifier) as v:
+        v.verify(t)                               # a Lean proof of what the tableau shows
 
 The sentences are those of Guaspari and Solovay's R⁻: GL's, with the witness comparisons
 `□A ≺ □B` and `□A ≼ □B`. The rules for comparisons are complete for R⁻, so a tableau closes if
@@ -20,10 +23,12 @@ A model is a Lean term, of the decider's type `Tableau.Model`, and every such te
 of R⁻: so a sentence that is not `satisfied` by one is not a theorem, whether the model is one
 that a tableau gave or one written by hand, and that check needs no tableau.
 
-`decider` is the directory of a checkout of the Lean project `decide-provability`; there is no
-default, it must be given. A `Decider` builds the project, with `lake build`, and runs the Lean
-REPL that the project builds in it, through `lean-interact`, with the project's library
-imported; after that every request is fast.
+`decider` and `verifier` are the directories of checkouts of the Lean projects
+`decide-provability` and `verify-provability`; there is no default, each must be given. A
+`Decider` builds its project, with `lake build`, and runs the Lean REPL that the project builds
+in it, through `lean-interact`, with the project's library imported; after that every request
+is fast. A `Verifier` does the same in the verifier's project, with the REPL that the project
+requires, and takes some seconds to import its library, most of it Mathlib.
 """
 
 import json
@@ -311,3 +316,63 @@ class Decider(LeanServer):
         it, what it shows: a record of the tableau, for a reader or for Lean. Lean is much
         slower to read it than to build the tableau, so nothing here does."""
         return self._decide(sentence, "Tableau.lean")
+
+
+#: What is put after a tableau's Lean file for Lean to check: a proof of what the tableau shows.
+PROOF = "\ntheorem proof : t.verdict := t.verified\n"
+
+
+class Verifier(LeanServer):
+    """The Lean REPL run in `verify-provability`, at `project`, after `lake build` there, and
+    spoken to until the `with` block ends. It imports the project's library, `RVerify`, once,
+    at the start, which takes some seconds, and each tableau is checked where that left it: so
+    verify many tableaux in one `with`.
+
+    `timeout` is how many seconds Lean is given for a tableau, and by default it is given as
+    long as it takes: a small tableau is checked in a tenth of a second, and one of some
+    hundreds of lines in some seconds. Nothing stops Lean but killing it, so past the timeout
+    the REPL is killed, and started again, with the library imported, and `TimeoutError` is
+    raised."""
+
+    def __init__(self, project, timeout=None):
+        # As for a `Decider`: `LeanServer.__del__` would fail for want of `_proc`.
+        self._proc = None
+        self._timeout = timeout
+        lean = LocalProject(directory=project, auto_build=False)
+        try:
+            lean.build(verbose=False)
+        except subprocess.CalledProcessError:
+            raise LeanError(f"`lake build` in {project} failed: run it there to see why") from None
+        super().__init__(LeanREPLConfig(project=lean, local_repl_path=Path(project, ".lake/packages/REPL")))
+        self._library = self._imported()
+
+    def _imported(self):
+        """The environment with the library imported."""
+        reply = self.run(Command(cmd="import RVerify"))
+        if isinstance(reply, REPLError) or reply.get_errors():
+            raise LeanError("Lean didn't import RVerify")
+        return reply.env
+
+    def verify(self, tableau):
+        """The Lean file `tableau`, as `Decider.lean` gives it, with a proof of what it shows,
+        checked by Lean: the theorem `proof`, that the tableau's sentence is a theorem of R⁻ if
+        the tableau is closed, and that it is not if the tableau is open, as R⁻ is defined in
+        the verifier, by its axioms and rules, and of GL, `LogicGL` of `ProvabilityLogic`, if
+        the sentence has no comparison. A closed tableau is checked as a derivation, and an
+        open one by the model of its first open branch, in which the sentence fails. The file
+        imports `RVerify`, the verifier's library, in place of the decider's, so that it
+        checks on its own in the verifier's project. Raises `LeanError`, with Lean's errors,
+        if Lean rejects the proof: a rule was not applied as it should be, or the tableau is
+        too large for Lean to check. Raises `TimeoutError` past the timeout."""
+        body = tableau.removeprefix("import RTableau\n") + PROOF
+        try:
+            reply = self.run(Command(cmd=body, env=self._library), timeout=self._timeout)
+        except TimeoutError:
+            self.start()
+            self._library = self._imported()
+            raise TimeoutError(f"Lean took more than {self._timeout} seconds, and was stopped") from None
+        if isinstance(reply, REPLError):
+            raise LeanError(reply.message)
+        if errors := reply.get_errors():
+            raise LeanError("\n".join(m.data for m in errors))
+        return "import RVerify\n" + body

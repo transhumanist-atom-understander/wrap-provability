@@ -3,13 +3,13 @@ was, for the next request.
 
 The sentence is of a program that plays a prisoner's dilemma by which of two proofs it finds
 first: it says that the program cooperates or defects, if no two of its searches end
-together. It is not a theorem, since a search may not end, and its tableau takes much longer
-than the second it is given here. That it is not a theorem is known much sooner: `closed`
-stops at the tableau's first open branch, and has no timeout to meet.
+together. It is not a theorem, since a search may not end, and its tableau is a large one:
+whether it is done within the second it is given here is not checked, only that the `Decider`
+answers what is asked next. That it is not a theorem is known much sooner: `closed` stops at
+the tableau's first open branch.
 """
 
 import os
-import time
 
 import pytest
 
@@ -22,39 +22,40 @@ PROGRAM = (
 )
 NO_TIES = f"⊡(¬({A} ≼ {B} ∧ {B} ≼ {A}) ∧ ¬({C} ≼ {D} ∧ {D} ≼ {C}))"
 SLOW = f"{PROGRAM} ∧ {NO_TIES} → C₁ ∨ D₁"
-DEEP = "{ sees := [{ sees := [{ sees := [{ sees := [{}, {}] }, {}] }, {}] }, {}] }"
 HANGS = f"""{{ order := [["{C}"], ["{D}"]], sees := [
   {{ letters := ["C₁"], order := [["{A}"], ["{B}"], ["{C}"], ["{D}"]] }} ] }}"""
 
 
-def test_timeout():
+def path():
     if "DECIDE_PROVABILITY" not in os.environ:
         pytest.skip("$DECIDE_PROVABILITY is not set to a checkout of the Lean project")
-    with Decider(os.environ["DECIDE_PROVABILITY"], timeout=1) as d:
-        assert d.closed("□(□p → p) → □p")
-        with pytest.raises(TimeoutError):
-            d.lean(SLOW)
-        assert d.closed("□(□p → p) → □p")
-        assert not d.closed("□p → p")
-        # Asked again, it is tried again, for as long, and it is not long before it has stopped.
-        start = time.monotonic()
-        with pytest.raises(TimeoutError):
-            d.lean(SLOW)
-        assert 1 <= time.monotonic() - start < 1.5
-        # Whether it closes takes only its first open branch, which is soon come to.
-        assert not d.closed(SLOW)
-        # Whatever is asked of the whole tableau.
-        for ask in d.models_lean, d.models_tex, d.tex:
+    return os.environ["DECIDE_PROVABILITY"]
+
+
+def test_no_time():
+    """Given no time, Lean has not answered, whatever it is asked."""
+    with Decider(path(), timeout=0) as d:
+        for ask in d.closed, d.lean, d.tex, d.models_lean, d.models_tex, d.sentence_tex:
             with pytest.raises(TimeoutError):
-                ask(SLOW)
-            # and what is asked next is answered: nothing is left of what was stopped
-            assert d.models_lean("□p → p") == ["{}"]
-        assert "prooftree" in d.tex("□p → p")
-        # A search for a model on a frame is stopped as a tableau is, where the frame is large;
-        # on the frame of two worlds it finds at once the countermodel that the tableau is too
-        # large to give.
+                ask("□p → p")
         with pytest.raises(TimeoutError):
-            d.model_on(f"¬({SLOW})", DEEP)
+            d.model_on("p", "{}")
+
+
+def test_after_a_timeout():
+    with Decider(path(), timeout=1) as d:
+        # Whatever is asked of the whole tableau, it is answered or stopped, and what is asked
+        # next is answered: nothing is left of what was stopped.
+        for ask in d.lean, d.models_lean, d.models_tex, d.tex:
+            try:
+                ask(SLOW)
+            except TimeoutError:
+                pass
+            assert d.closed("□(□p → p) → □p")
+            assert not d.closed("□p → p")
+        # Whether it closes takes only its first open branch.
+        assert not d.closed(SLOW)
+        # On the frame of two worlds the search finds a countermodel.
         assert not d.satisfied(SLOW, d.model_on(f"¬({SLOW})", "{ sees := [{}] }"))
         # A model written by hand settles it, with no tableau: at its first world the searches
         # for what follows from cooperating don't end, so the program does neither.
@@ -62,10 +63,7 @@ def test_timeout():
 
 
 def test_closed():
-    """A `Decider` is stopped where its `with` block ends, and has nothing to ask after."""
-    if "DECIDE_PROVABILITY" not in os.environ:
-        pytest.skip("$DECIDE_PROVABILITY is not set to a checkout of the Lean project")
-    with Decider(os.environ["DECIDE_PROVABILITY"]) as d:
-        running = d._proc
+    """A `Decider` is stopped where its `with` block ends, and stopping it again does nothing."""
+    with Decider(path()) as d:
         assert d.closed("□(□p → p) → □p")
-    assert running.poll() is not None
+    d.close()

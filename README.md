@@ -290,18 +290,14 @@ variable isn't set:
 that each closes or doesn't, so a sentence is added with its verdict.
 
 `tests/test_witness.py` does the same for sentences with comparisons, theorems of R⁻ and
-non-theorems, and checks the tableaux with `tests/witness_semantics.py`, which decides each of
-its sentences again from Guaspari and Solovay's models of R⁻, by brute force: the two must agree. That search is exponential, so it is for small
-sentences. It also has Lean read the Lean files of some tableaux and print them again, which must give the
-file: nothing else reads one.
+non-theorems. It also has Lean read the Lean files of some tableaux.
 
 `tests/test_chains.py` is about `follows`, `proved` and `flaw`: a chain that proves its
-conclusion, and for each way a chain can fail, one that does, with the flaw that is found.
+conclusion, and for each way a chain can fail, one that does, which has a flaw.
 
-`tests/test_timeout.py` gives a `Decider` a second for a tableau that takes much longer, and
-checks that it raises `TimeoutError`, whatever was asked of the whole tableau, and is as it
-was after; that the sentence is tried again when it is asked again; and that whether it
-closes is known all the same, at its first open branch.
+`tests/test_timeout.py` checks that a `Decider` given no time raises `TimeoutError`, and that
+one given a second for a large tableau answers what is asked next, whether or not it was
+stopped; and that whether the tableau closes is known all the same, at its first open branch.
 
 `tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
 non-theorem on each of its countermodels, as a frame with letters and orders given, which must

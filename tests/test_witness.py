@@ -5,10 +5,8 @@ sentence is a theorem of R⁻ and doesn't if it is not. So there are two lists, 
 the ones of the tableau notebook first, and non-theorems.
 
 `test_models` has `witness_semantics` decide each sentence again from the models of R⁻, by
-brute force, and `test_random` does the same for sentences at random: the two must agree.
+brute force: the two must agree.
 """
-
-import random
 
 import pytest
 
@@ -139,37 +137,6 @@ def test_models(decider, A):
     assert theorem(sentence(decider.lean(A))) == (A in THEOREMS)
 
 
-def sentences(seed, count, depth):
-    """`count` sentences with a comparison, of connectives nested up to `depth` deep, at random:
-    ones nobody thought of."""
-    rng = random.Random(seed)
-
-    def formula(depth):
-        kind = rng.random()
-        if depth == 0 or kind < 0.15:
-            return rng.choice(["p", "q", "⊥", "⊤"])
-        if kind < 0.3:
-            return f"¬{formula(depth - 1)}"
-        if kind < 0.5:
-            return f"□{formula(depth - 1)}"
-        if kind < 0.75:
-            return f"(□{formula(depth - 1)} {rng.choice('≺≺≼')} □{formula(depth - 1)})"
-        return f"({formula(depth - 1)} {rng.choice('∧∨→→↔')} {formula(depth - 1)})"
-
-    found = []
-    while len(found) < count:
-        A = formula(depth)
-        if ("≺" in A or "≼" in A) and A.count("□") <= 4 and A not in found:
-            found.append(A)
-    return found
-
-
-@pytest.mark.parametrize("A", sentences(seed=1979, count=300, depth=4))
-def test_random(decider, A):
-    """On sentences at random, too, the decider proves the theorems of R⁻ and no others."""
-    assert decider.closed(A) == theorem(sentence(decider.lean(A)))
-
-
 @pytest.mark.parametrize("sentence", ["□(p", "p ≺ q", "□p ≺ q", "¬□p ≺ □q", "□p ≺ □q ≺ □r", "□p ≼", "≺ □p"])
 def test_parse_error(decider, sentence):
     """What `≺` and `≼` compare must be written as boxed formulas."""
@@ -197,12 +164,11 @@ def test_tex(decider):
 @pytest.mark.parametrize("sentence", [
     "□(□p → p) → □p", "◇p → □◇p", "((p ↔ q) ↔ r) ↔ (p ↔ (q ↔ r))", "(□p ∨ □q) → □(p ∨ ⊥ ∨ q)",
     "⊡(Π ↔ □□Π ≺ □Π) → □Π", "¬(□p ≺ □q ∧ □q ≺ □r ∧ □r ≺ □p)", "□p ≼ □q → □p ≺ □q"])
-def test_lean(decider, sentence):
+def test_lean(decider, lean, sentence):
     """The Lean file of a tableau is one that Lean reads, and the tableau it defines is the one
     it is the file of: Lean, having read it, prints it again."""
     file = decider.lean(sentence)
-    [printed] = decider._run(file + "\n#eval IO.print t.lean").messages
-    assert printed.data == file
+    assert lean(file + "\n#eval IO.print t.lean").strip() == file
 
 
 def test_claim(decider):

@@ -6,18 +6,20 @@
         d.sentence_tex("⊡(Π ↔ □□Π ≺ □Π) → □Π")   # the sentence in LaTeX
         d.models_tex("□p → p")                    # the models of its open branches as LaTeX trees
         d.models_lean("□p → p")                   # the same models as Lean terms
-        t = d.lean("□p → p")                      # the tableau as a Lean file
+        d.lean("□p → p")                          # the tableau as a Lean file
 
         d.satisfied("□p → p", "{}")               # whether the sentence holds in a model: a Lean term
         d.model_tex("{}")                         # the model as a LaTeX tree
 
     with Verifier(verifier) as v:
-        v.verify(t)                               # a Lean proof of what the tableau shows
+        v.verify("⊡(Π ↔ □□Π ≺ □Π) → □Π")         # a Lean proof of what its tableau shows
+        v.verify_lean(d.lean("□p → p"))           # the same, of the tableau in a Lean file
 
 The sentences are those of Guaspari and Solovay's R⁻: GL's, with the witness comparisons
 `□A ≺ □B` and `□A ≼ □B`. The rules for comparisons are complete for R⁻, so a tableau closes if
 its sentence is a theorem of R⁻ and doesn't if it is not; for a sentence of GL the tableau is
-GL's.
+GL's. That is proved on paper, of the rules; a `Verifier` has Lean prove, of one sentence, what
+its tableau shows.
 
 A model is a Lean term, of the decider's type `Tableau.Model`, and every such term is a model
 of R⁻: so a sentence that is not `satisfied` by one is not a theorem, whether the model is one
@@ -314,25 +316,34 @@ class Decider(LeanServer):
     def lean(self, sentence):
         """The tableau for `sentence` as a Lean file, which defines it as `t` and says, above
         it, what it shows: a record of the tableau, for a reader or for Lean. Lean is much
-        slower to read it than to build the tableau, so nothing here does."""
+        slower to read it than to build the tableau, so nothing here does but
+        `Verifier.verify_lean`."""
         return self._decide(sentence, "Tableau.lean")
 
 
-#: What is put after a tableau's Lean file for Lean to check: a proof of what the tableau shows.
+#: What is put after the definition of a tableau `t` for Lean to check: a proof of what the
+#: tableau shows.
 PROOF = "\ntheorem proof : t.verdict := t.verified\n"
+
+#: What the verifier's `tableau%` begins the parse error of its sentence with.
+UNPARSED = "tableau%: "
 
 
 class Verifier(LeanServer):
     """The Lean REPL run in `verify-provability`, at `project`, after `lake build` there, and
     spoken to until the `with` block ends. It imports the project's library, `RVerify`, once,
-    at the start, which takes some seconds, and each tableau is checked where that left it: so
-    verify many tableaux in one `with`.
+    at the start, which takes some seconds, and each sentence is verified where that left it:
+    so verify many in one `with`.
 
-    `timeout` is how many seconds Lean is given for a tableau, and by default it is given as
-    long as it takes: a small tableau is checked in a tenth of a second, and one of some
-    hundreds of lines in some seconds. Nothing stops Lean but killing it, so past the timeout
-    the REPL is killed, and started again, with the library imported, and `TimeoutError` is
-    raised."""
+    A tableau is spoken of by its sentence, as it is to a `Decider`, and the sentences are
+    those a `Decider` takes: the verifier's library has the decider's, and builds the tableau
+    with it.
+
+    `timeout` is how many seconds Lean is given for a sentence, and by default it is given as
+    long as it takes: a small tableau is built and checked in some hundredths of a second, a
+    closed one of some hundreds of lines in a few seconds, and one of many thousands in a
+    minute or more. Nothing stops Lean here but killing it, so past the timeout the REPL is
+    killed, and started again, with the library imported, and `TimeoutError` is raised."""
 
     def __init__(self, project, timeout=None):
         # As for a `Decider`: `LeanServer.__del__` would fail for want of `_proc`.
@@ -353,26 +364,57 @@ class Verifier(LeanServer):
             raise LeanError("Lean didn't import RVerify")
         return reply.env
 
-    def verify(self, tableau):
-        """The Lean file `tableau`, as `Decider.lean` gives it, with a proof of what it shows,
-        checked by Lean: the theorem `proof`, that the tableau's sentence is a theorem of R⁻ if
-        the tableau is closed, and that it is not if the tableau is open, as R⁻ is defined in
-        the verifier, by its axioms and rules, and of GL, `LogicGL` of `ProvabilityLogic`, if
-        the sentence has no comparison. A closed tableau is checked as a derivation, and an
-        open one by the model of its first open branch, in which the sentence fails. The file
-        imports `RVerify`, the verifier's library, in place of the decider's, so that it
-        checks on its own in the verifier's project. Raises `LeanError`, with Lean's errors,
-        if Lean rejects the proof: a rule was not applied as it should be, or the tableau is
-        too large for Lean to check. Raises `TimeoutError` past the timeout."""
-        body = tableau.removeprefix("import RTableau\n") + PROOF
+    def _reply(self, source):
+        """Lean's reply to `source`, which is to follow the import of the library; raises
+        `TimeoutError` past the timeout, after which the REPL is started again."""
         try:
-            reply = self.run(Command(cmd=body, env=self._library), timeout=self._timeout)
+            reply = self.run(Command(cmd=source, env=self._library), timeout=self._timeout)
         except TimeoutError:
             self.start()
             self._library = self._imported()
             raise TimeoutError(f"Lean took more than {self._timeout} seconds, and was stopped") from None
         if isinstance(reply, REPLError):
             raise LeanError(reply.message)
-        if errors := reply.get_errors():
+        return reply
+
+    def verify(self, sentence):
+        """A Lean file that proves what the tableau for `sentence` shows, checked by Lean: three
+        lines, which say what that is, define the tableau as `t`, and prove the theorem
+        `proof`. That is that the sentence is a theorem of R⁻ if the tableau is closed, and
+        that it is not if the tableau is open, as R⁻ is defined in the verifier, by its axioms
+        and rules, and of GL, `LogicGL` of `ProvabilityLogic`, if the sentence has no
+        comparison. The first line is what Lean said the tableau shows, as it built it: so if
+        nothing is raised, the sentence is a theorem where that line says so, and is not one
+        where it says that.
+
+        Lean builds the tableau from the sentence, with the decider's library, which the
+        verifier's has, and its kernel checks it: a closed tableau as a derivation, and an open
+        one by the model of its first open branch, in which the sentence fails. The file
+        checks on its own in the verifier's project. Raises `ValueError` if the sentence
+        doesn't parse, `LeanError`, with Lean's errors, if Lean rejects the proof, which it
+        does to no tableau that the decider builds unless that is too large for it, and
+        `TimeoutError` past the timeout."""
+        body = f"noncomputable def t : Tableau := tableau% {json.dumps(sentence, ensure_ascii=False)}\n" + PROOF
+        reply = self._reply(body)
+        if errors := [m.data for m in reply.get_errors()]:
+            if errors[0].startswith(UNPARSED):
+                # The errors after it are the proof's, for want of the definition.
+                raise ValueError(errors[0].removeprefix(UNPARSED))
+            raise LeanError("\n".join(errors))
+        claim = "".join(m.data for m in reply.messages if m.severity == "info")
+        return f"import RVerify\n\n-- {claim}\n{body}"
+
+    def verify_lean(self, tableau):
+        """The Lean file `tableau`, as `Decider.lean` gives it, with a proof of what it shows,
+        checked by Lean: the theorem `proof` of `verify`, for the tableau that the file
+        defines, whether or not it is the one the decider builds. The file that is returned
+        imports `RVerify`, the verifier's library, in place of the decider's, so that it
+        checks on its own in the verifier's project. Raises `LeanError`, with Lean's errors, if
+        Lean rejects the proof: a rule was not applied as it should be. Raises `TimeoutError`
+        past the timeout. Lean takes much longer to read a tableau than to build it, a minute
+        for one of three thousand lines, so this is for a tableau that was written or changed
+        by hand, and `verify` for the decider's."""
+        body = tableau.removeprefix("import RTableau\n") + PROOF
+        if errors := self._reply(body).get_errors():
             raise LeanError("\n".join(m.data for m in errors))
         return "import RVerify\n" + body

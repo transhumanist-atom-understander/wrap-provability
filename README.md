@@ -21,8 +21,8 @@ with Decider("/path/to/decide-provability") as d:
     d.satisfied("□p → p", "{}")        # False: the sentence fails in a model, so it is not a theorem
     d.model_on("¬(□p → p)", "{}")      # '{}': a model of the sentence on a frame, here of one world
 
-    with Verifier("/path/to/verify-provability") as v:
-        print(v.verify(d.lean(parikh)))   # the Lean file with a proof that it is a theorem of R⁻
+with Verifier("/path/to/verify-provability") as v:
+    print(v.verify(parikh))            # a Lean file that proves it is a theorem of R⁻, checked by Lean
 ```
 
 A tableau is spoken of by its sentence. Nothing is kept of it: Lean builds it for each thing
@@ -153,43 +153,73 @@ with Decider("/path/to/decide-provability") as d:
 ```
 
 The Lean file that `lean` gives defines the tableau, as `t`, and says above it which of these it
-shows. It is a record of the tableau, for a reader or for Lean, and what a `Verifier` checks;
-Lean is much slower to read it than to build the tableau, so a `Decider` has no use for it.
+shows. It is a record of the tableau, for a reader or for Lean. Lean is much slower to read it
+than to build the tableau, so a `Decider` has no use for it, and a `Verifier` builds the tableau
+from its sentence too, unless it is given the file, with `verify_lean`.
 
 ## Verification
 
 That a tableau closes for the theorems of R⁻ and no others is a theorem about the rules, proved
-on paper. A `Verifier` has Lean prove what one tableau shows, from the tableau: it takes the
-Lean file that `lean` gives, and returns it with a proof, which Lean has checked.
+on paper. A `Verifier` has Lean prove what one tableau shows, from the tableau. It is given a
+sentence, as a `Decider` is, and returns a Lean file that proves what the sentence's tableau
+shows, which Lean has checked.
+
+```python
+with Verifier("/path/to/verify-provability") as v:
+    print(v.verify("□p ≺ □q → □p"))   # a proof that the sentence is a theorem of R⁻
+    v.verify("□⊤ ≺ □⊥")               # a proof that the sentence is not
+    v.verify("□p → p")                # and here that it is not a theorem of GL
+```
+
+    import RVerify
+
+    -- (□p ≺ □q) → □p is a theorem of R⁻
+    noncomputable def t : Tableau := tableau% "□p ≺ □q → □p"
+
+    theorem proof : t.verdict := t.verified
+
+The file is that short because of the verifier's library, [as its README
+has it](https://github.com/transhumanist-atom-understander/verify-provability#what-is-proved).
+`tableau%` is the tableau that the decider builds for the sentence: the verifier's library has
+the decider's, and Lean builds the tableau with it as it reads the file. `t.verdict` is what
+the tableau shows, that its sentence is a theorem if the tableau is closed and that it is not if
+the tableau is open: of R⁻, and for a sentence with no comparison of GL, `LogicGL` of the Lean
+library [`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic). R⁻ is
+defined in the verifier, as that GL with Guaspari and Solovay's axioms for comparisons. And
+`t.verified` proves it: a closed tableau is read as a derivation of its sentence, in
+`ProvabilityLogic`'s sequent calculus for GL, from the theorems of R⁻ that its rules for
+comparisons rest on, and an open one has a branch whose model is a model of R⁻ in which the
+sentence fails. Lean's kernel builds the derivation or the model from the tableau, and there is
+none to build if a rule was not applied as it should be. The comment is what Lean said the
+tableau shows, as it built it, and the file checks on its own in the verifier's project.
+
+So the decider's word is not taken for anything: if `verify` returns, the sentence is a
+theorem where the comment says so, and is not one where it says that. It raises `ValueError`
+if the sentence doesn't parse, and `LeanError`, with Lean's errors, if Lean rejects the proof,
+which would be a fault in the decider or in the verifier, unless the tableau is too large.
+
+`verify_lean` checks the tableau of a Lean file instead, as `lean` gives it, and returns the
+file with the proof added:
 
 ```python
 with Decider("/path/to/decide-provability") as d, Verifier("/path/to/verify-provability") as v:
-    v.verify(d.lean("□p ≺ □q → □p"))   # the file, with a proof that the sentence is a theorem of R⁻
-    v.verify(d.lean("□⊤ ≺ □⊥"))        # the file, with a proof that the sentence is not
-    v.verify(d.lean("□p → p"))         # and here that it is not a theorem of GL
+    tableau = d.lean("□p ≺ □q → □p")
+    v.verify_lean(tableau)                                      # the file, with `proof`
+    v.verify_lean(tableau.replace('(.box "p")', '(.box "q")'))   # LeanError: no rule gives that line
 ```
 
-The proof is one line, `theorem proof : t.verdict := t.verified`, and it is the verifier's
-library that makes it one, [as its README
-has it](https://github.com/transhumanist-atom-understander/verify-provability#what-is-proved).
-R⁻ is defined there as GL, that of the Lean library
-[`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic), with Guaspari
-and Solovay's axioms for comparisons. A closed tableau is read as a derivation of its sentence,
-in `ProvabilityLogic`'s sequent calculus for GL, from the theorems of R⁻ that its rules for
-comparisons rest on, and an open one has a branch whose model is a model of R⁻ in which the
-sentence fails. Lean's kernel builds the derivation or the model from the tableau, and there
-is none to build if a rule was not applied as it should be: `verify` raises `LeanError` then,
-with Lean's errors. For a sentence with no comparison, what is proved is that it is or is not a
-theorem of GL, `LogicGL` of `ProvabilityLogic`. The file that `verify` returns imports the
-verifier's library in place of the decider's, and checks on its own in the verifier's project.
+That is for a tableau that was written or changed by hand, since Lean is far slower to read a
+tableau than to build it: a tableau of three thousand lines is built and checked in a third
+of a second, and read from its file in a minute.
 
-A `Verifier` takes some seconds to start, most of it Mathlib, so verify many tableaux in one
-`with`. A small tableau is verified in a tenth of a second, and one of some hundreds of lines
-in some seconds. Lean is given as long as it takes, unless the `Verifier` is given a `timeout`,
+A `Verifier` takes some seconds to start, most of it Mathlib, so verify many sentences in one
+`with`. A small tableau is built and checked in some hundredths of a second, and a closed one
+of some hundreds of lines in a few seconds. An open tableau is checked by one branch, so one of
+a hundred thousand lines takes ten seconds, where a closed one of seventeen thousand takes
+over a minute. Lean is given as long as it takes, unless the `Verifier` is given a `timeout`,
 in seconds: past that the REPL is killed, `TimeoutError` is raised, and the REPL is started
-again. A tableau with a very long branch can be more than Lean's kernel will evaluate, and is
-rejected for that, with `LeanError`: its sentence is then settled as one whose tableau is too
-large to build is, by a model or by lemmas.
+again. A sentence whose tableau is too large to check is settled as one whose tableau
+is too large to build is, by a model or by lemmas.
 
 A `Decider` runs the [Lean REPL](https://github.com/augustepoiroux/repl) in the decider's
 project, with its library imported, and talks to it until the `with` block ends. It is given
@@ -320,7 +350,9 @@ must fail in it. It has it check the theorems of both lists in models at random,
 must hold. And it has `tests/witness_semantics.py` work out again what holds in a model,
 straight from what that means, for sentences and models at random: the two must agree.
 
-`tests/test_verify.py` has the verifier check the tableau of every sentence of the two lists,
-and of sentences at random: Lean must accept each. And it checks that Lean rejects a tableau
-with a rule misapplied: a closed branch left open, an open one closed, a circle of comparisons
-with no strict one, and a comparison that gives what it shouldn't.
+`tests/test_verify.py` has the verifier prove what the tableau shows of every sentence of the
+two lists, and of sentences at random: Lean must accept each, and prove what the decider says
+of the sentence. It has it check some large tableaux, and some as Lean files. And it checks
+that Lean rejects a tableau with a rule misapplied: a closed branch left open, an open one
+closed, a circle of comparisons with no strict one, and a comparison that gives what it
+shouldn't.

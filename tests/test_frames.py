@@ -10,11 +10,12 @@ on a frame if it holds in one of the models tried on it.
 """
 
 import pytest
+from hypothesis import given, settings, strategies as st
 
 import test_gl
 import test_witness
 from test_models import NON_THEOREMS, THEOREMS, models
-from witness_semantics import satisfied, sentence, term
+from witness_semantics import satisfied, sentence, spelled, term
 
 
 def frame(model):
@@ -33,19 +34,23 @@ def test_countermodels(decider, A):
 @pytest.mark.parametrize("A", THEOREMS)
 def test_theorems(decider, A):
     """A theorem's negation has no model, on any frame: here, on some at random."""
-    for model in models(seed=A, count=5, A=sentence(decider.lean(A))):
+    @settings(max_examples=5)
+    @given(models(sentence(decider.lean(A))))
+    def none(model):
         assert decider.model_on(f"¬({A})", term(frame(model))) is None
 
+    none()
 
-@pytest.mark.parametrize("A", test_witness.sentences(seed=2024, count=150, depth=3))
-def test_random(decider, A):
+
+@settings(max_examples=300)
+@given(test_witness.sentences, st.data())
+def test_random(decider, A, data):
     """On sentences and frames at random: the model that is found is one, and where a model
     at random is one, on its frame one is found."""
-    B = sentence(decider.lean(A))
-    for model in models(seed=A, count=4, A=B):
-        found = decider.model_on(A, term(frame(model)))
-        assert found is None or decider.satisfied(A, found)
-        assert found is not None or not satisfied(B, model)
+    model = data.draw(models(A))
+    found = decider.model_on(spelled(A), term(frame(model)))
+    assert found is None or decider.satisfied(spelled(A), found)
+    assert found is not None or not satisfied(A, model)
 
 
 def test_by_hand(decider, lean):

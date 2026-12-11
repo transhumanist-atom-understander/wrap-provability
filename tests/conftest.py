@@ -5,8 +5,13 @@ import os
 import subprocess
 
 import pytest
+from hypothesis import settings
 
 from rtableau import Decider
+
+# No test is timed: the brute force that the decider is checked against takes what it takes.
+settings.register_profile("project", deadline=None)
+settings.load_profile("project")
 
 
 @pytest.fixture(scope="session")

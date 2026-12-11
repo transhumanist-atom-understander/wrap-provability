@@ -247,7 +247,10 @@ that each closes or doesn't, so a sentence is added with its verdict.
 `tests/test_witness.py` does the same for sentences with comparisons, theorems of R⁻ and
 non-theorems, and checks the tableaux with `tests/witness_semantics.py`, which decides each of
 its sentences again from Guaspari and Solovay's models of R⁻, by brute force, and sentences at
-random too: the two must agree. That search is exponential, so it is for small sentences. It
+random too: the two must agree. That search is exponential, so it is for small sentences. The
+sentences and models at random, here and in the tests below, are Hypothesis's: they are others
+each time the tests are run, and where a test fails on one, it is made as small as it can be
+and still fail, and tried first the next time. It
 also has Lean read the Lean files of some tableaux and print them again, which must give the
 file: nothing else reads one.
 

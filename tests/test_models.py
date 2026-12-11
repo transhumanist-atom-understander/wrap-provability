@@ -8,37 +8,32 @@ models at random: each holds. `test_satisfied` has `witness_semantics` work out 
 holds in a model, for sentences and models at random: the two must agree.
 """
 
-import random
-
 import pytest
+from hypothesis import given, settings, strategies as st
 
 import test_gl
 import test_witness
-from witness_semantics import satisfied, sentence, subformulas, term
+from witness_semantics import satisfied, sentence, spelled, subformulas, term
 
 THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS
 NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS
 
 
-def models(seed, count, A):
-    """`count` models at random, as `witness_semantics` has one, of up to six worlds: at each,
-    some of `A`'s letters hold, and some of its boxed subformulas are ordered, some together."""
-    rng = random.Random(seed)
+def models(A):
+    """Models at random, as `witness_semantics` has one, of a few worlds: at each, some of
+    `A`'s letters hold, and some of its boxed subformulas are ordered, some together."""
     letters = sorted({B[1] for B in subformulas(A) if B[0] == "atom"})
     boxed = sorted((B[1] for B in subformulas(A) if B[0] == "box"), key=repr)
+    # an order is up to three lists, each boxed formula in one of them or in none
+    places = st.lists(st.integers(0, 3), min_size=len(boxed), max_size=len(boxed))
+    orders = st.builds(lambda count, places: [[B for B, place in zip(boxed, places) if place == k] for k in range(1, count + 1)],
+                       st.integers(0, 3), places)
 
-    def world(room):
-        order = [[] for _ in range(rng.randint(0, 3))]
-        for B in boxed:
-            if order and rng.random() < 0.7:
-                rng.choice(order).append(B)
-        sees = []
-        while room[0] and rng.random() < 0.6:
-            room[0] -= 1
-            sees.append(world(room))
-        return {"letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
+    def world(sees):
+        return st.fixed_dictionaries({"letters": st.sets(st.sampled_from(letters)).map(sorted) if letters else st.just([]),
+                                      "order": orders, "sees": sees})
 
-    return [world([5]) for _ in range(count)]
+    return st.recursive(world(st.just([])), lambda worlds: world(st.lists(worlds, max_size=3)), max_leaves=4)
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)
@@ -49,9 +44,11 @@ def test_countermodels(decider, A):
     assert decider.models_tex(A) == [decider.model_tex(model) for model in found]
 
 
-@pytest.mark.parametrize("A", test_witness.sentences(seed=1979, count=300, depth=4))
+@settings(max_examples=300)
+@given(test_witness.sentences)
 def test_random_countermodels(decider, A):
     """On sentences at random, too: one that is not a theorem fails in each of its models."""
+    A = spelled(A)
     found = decider.models_lean(A)
     assert bool(found) == (not decider.closed(A)) and not any(decider.satisfied(A, model) for model in found)
 
@@ -60,16 +57,21 @@ def test_random_countermodels(decider, A):
 def test_sound(decider, A):
     """A theorem has no model to show, and holds in every model: here, in some at random."""
     assert decider.models_lean(A) == []
-    for model in models(seed=A, count=10, A=sentence(decider.lean(A))):
+
+    @settings(max_examples=10)
+    @given(models(sentence(decider.lean(A))))
+    def holds(model):
         assert decider.satisfied(A, term(model))
 
+    holds()
 
-@pytest.mark.parametrize("A", test_witness.sentences(seed=1987, count=200, depth=4))
-def test_satisfied(decider, A):
+
+@settings(max_examples=300)
+@given(test_witness.sentences, st.data())
+def test_satisfied(decider, A, data):
     """What holds in a model is what `witness_semantics` says holds in it."""
-    B = sentence(decider.lean(A))
-    for model in models(seed=A, count=5, A=B):
-        assert decider.satisfied(A, term(model)) == satisfied(B, model)
+    model = data.draw(models(A))
+    assert decider.satisfied(spelled(A), term(model)) == satisfied(A, model)
 
 
 def test_by_hand(decider):

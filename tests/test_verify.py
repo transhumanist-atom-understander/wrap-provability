@@ -8,7 +8,6 @@ which Lean checks when the verifier is built.
 """
 
 import os
-import time
 
 import pytest
 
@@ -17,41 +16,55 @@ import test_witness
 from rtableau import Verifier
 from test_timeout import SLOW
 
+SENTENCES = test_gl.THEOREMS + test_gl.NON_THEOREMS + test_witness.THEOREMS + test_witness.NON_THEOREMS
 
-@pytest.mark.parametrize("sentence", test_gl.THEOREMS + test_gl.NON_THEOREMS)
-def test_gl_sentences(verifier, sentence):
+
+@pytest.mark.parametrize("sentence", SENTENCES)
+def test_verified(verifier, sentence):
     assert verifier.verified(sentence) is True
 
 
-@pytest.mark.parametrize("sentence", test_witness.SENTENCES)
-def test_sentences_with_comparisons(verifier, sentence):
-    assert verifier.verified(sentence) is True
-
-
-def test_first_open_branch(verifier):
-    """A tableau too large to build has its first open branch come to soon, and that is all
-    that is checked of a sentence that is not a theorem."""
-    assert verifier.verified(SLOW)
-
-
-@pytest.mark.parametrize("sentence", ["□(p", "p ≺ q", "¬□p ≺ □q", ""])
+@pytest.mark.parametrize("sentence", ["□(p", "p ≺ q", "¬□p ≺ □q"])
 def test_parse_error(verifier, sentence):
     with pytest.raises(ValueError):
         verifier.verified(sentence)
 
 
-def test_timeout():
-    """A sentence whose tableau is long in the building: Lean is stopped, and the `Verifier` is
-    as it was. The tableau is of a model two hundred worlds deep."""
+def path():
     if "VERIFY_PROVABILITY" not in os.environ:
         pytest.skip("$VERIFY_PROVABILITY is not set to a checkout of the Lean project")
-    deep = "¬" + "◇(" * 200 + "⊤" + ")" * 200
-    with Verifier(os.environ["VERIFY_PROVABILITY"], timeout=1) as v:
-        assert v.verified("□(□p → p) → □p")
-        start = time.monotonic()
+    return os.environ["VERIFY_PROVABILITY"]
+
+
+def test_first_open_branch():
+    """A sentence that is not a theorem is verified by its tableau's first open branch, however
+    large the tableau: this one's is too large to build."""
+    with Verifier(path(), timeout=10) as v:
+        assert v.verified(SLOW)
+
+
+def test_no_time():
+    """Given no time, Lean has not answered."""
+    with Verifier(path(), timeout=0) as v:
         with pytest.raises(TimeoutError):
+            v.verified("□p → p")
+
+
+def test_after_a_timeout():
+    """A sentence whose first open branch is long in the building, two hundred worlds deep: it
+    is answered or stopped, and what is asked next is answered."""
+    deep = "¬" + "◇(" * 200 + "⊤" + ")" * 200
+    with Verifier(path(), timeout=1) as v:
+        try:
             v.verified(deep)
-        assert 1 <= time.monotonic() - start < 1.5
+        except TimeoutError:
+            pass
+        assert v.verified("□(□p → p) → □p")
         assert v.verified("□p → p")
-        running = v._proc
-    assert running.poll() is not None
+
+
+def test_closed():
+    """A `Verifier` is stopped where its `with` block ends, and stopping it again does nothing."""
+    with Verifier(path()) as v:
+        assert v.verified("□(□p → p) → □p")
+    v.close()

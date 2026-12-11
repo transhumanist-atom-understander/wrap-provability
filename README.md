@@ -308,5 +308,5 @@ tableau describes, for the non-theorems of both lists: the sentence must fail in
 checks that the theorems of both lists have none.
 
 `tests/test_verify.py` asks the verifier about every sentence of the two lists, theorems and
-non-theorems, and each must be verified; and gives a `Verifier` a second for a sentence that
-takes longer.
+non-theorems, and each must be verified. It checks a `Verifier`'s timeout as
+`tests/test_timeout.py` checks a `Decider`'s.

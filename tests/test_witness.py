@@ -197,12 +197,11 @@ def test_tex(decider):
 @pytest.mark.parametrize("sentence", [
     "□(□p → p) → □p", "◇p → □◇p", "((p ↔ q) ↔ r) ↔ (p ↔ (q ↔ r))", "(□p ∨ □q) → □(p ∨ ⊥ ∨ q)",
     "⊡(Π ↔ □□Π ≺ □Π) → □Π", "¬(□p ≺ □q ∧ □q ≺ □r ∧ □r ≺ □p)", "□p ≼ □q → □p ≺ □q"])
-def test_lean(decider, sentence):
+def test_lean(decider, lean, sentence):
     """The Lean file of a tableau is one that Lean reads, and the tableau it defines is the one
     it is the file of: Lean, having read it, prints it again."""
     file = decider.lean(sentence)
-    [printed] = decider._run(file + "\n#eval IO.print t.lean").messages
-    assert printed.data == file
+    assert lean(file + "\n#eval IO.print t.lean").strip() == file
 
 
 def test_claim(decider):

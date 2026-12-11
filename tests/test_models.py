@@ -126,11 +126,11 @@ def test_models_lean(decider):
 
 @pytest.mark.parametrize("A", ["□φ → φ", "□p ∧ □q → □(p ∧ q) ≼ □p", "⊡(R ↔ □¬R ≺ □R) → ¬R", "□(□p ≺ □q) → □p ≺ □q",
                                "((□□Π ∧ ¬□Π) → Π) ∧ (Π → □Π) → □Π", "¬(□p ≺ □q) → □(□p → □q) ∨ □p ≺ □q"])
-def test_lean(decider, A):
+def test_lean(decider, lean, A):
     """The Lean term of a model is one that Lean reads, and the model it reads is the one it
     is the term of: Lean, having read it, prints it again."""
     for model in decider.models_lean(A):
-        assert decider._eval(f"Tableau.model ({model})") == model
+        assert lean(f"import RTableau\n#eval IO.print ({model} : Tableau.Model).lean").strip() == model
 
 
 def test_model_tex(decider):

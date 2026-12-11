@@ -20,10 +20,10 @@ with Decider("/path/to/decide-provability") as d:
 ```
 
 A tableau is spoken of by its sentence. Nothing is kept of it: Lean builds it for each thing
-that is asked of it, in well under a millisecond for a sentence like these, where the request
-itself takes a few milliseconds. `closed` has it built only as far as its first open
-branch, which is as far as it takes to know that it doesn't close: a sentence that is not a
-theorem is often known not to be long before its tableau would be done.
+that is asked of it, in well under a tenth of a millisecond for a sentence like these, with
+the asking. `closed` has it built only as far as its first open branch, which is as far as it
+takes to know that it doesn't close: a sentence that is not a theorem is often known not to be
+long before its tableau would be done.
 
 A tableau that doesn't close has open branches, and each describes a countermodel.
 `models_lean` gives them as a list, from the leftmost branch to the rightmost, with one model
@@ -120,12 +120,12 @@ minute with nothing given, and in a twentieth of a second with the letters of ea
 Every such term is a model of R⁻, [as the decider's README
 has it](https://github.com/transhumanist-atom-understander/decide-provability#models), so there
 is nothing to check of a model but what holds in it: a sentence that is not `satisfied` by one
-is not a theorem of R⁻. That needs no tableau, and takes a few milliseconds, so a model written
+is not a theorem of R⁻. That needs no tableau, and takes no time to speak of, so a model written
 by hand shows a non-theorem whose tableau is too large to build: write the model, and ask
 whether the sentence is satisfied by it. `satisfied` takes the sentence first, as every method
 does, and the model second. `model_tex` turns the Lean term of a model into its LaTeX tree, and
-`models_tex` gives what it makes of each of `models_lean`. Both raise `ValueError` if Lean
-doesn't read the model, or if it has a letter that isn't one or something in an order that
+`models_tex` gives what it makes of each of `models_lean`. Both raise `ValueError` if the
+model is not written as one is, or if it has a letter that isn't one or something in an order that
 isn't a boxed formula.
 
 The rules for comparisons are complete for R⁻, as
@@ -152,16 +152,17 @@ The Lean file that `lean` gives defines the tableau, as `t`, and says above it w
 shows. It is a record of the tableau, for a reader or for Lean, in the decider's project; Lean
 is much slower to read it than to build the tableau, so the wrapper has no use for it.
 
-A `Decider` runs the [Lean REPL](https://github.com/augustepoiroux/repl) in the decider's
-project, with its library imported, and talks to it until the `with` block ends. It is given
+A `Decider` runs the decider's executable, and talks to it until the `with` block ends: it asks
+one thing at a time, on a line, and is answered on a line. It is given
 the directory of a checkout of that Lean project, which it builds, with `lake build`, if it is
-not built: there is no default. The REPL starts in a second once built. A sentence letter is
+not built: there is no default. A model is a Lean term, written as a structure is, with the
+fields it has: the decider reads that much itself, and no more of Lean. A sentence letter is
 any run of characters other than whitespace, parentheses and the connectives, and `tex`,
 `sentence_tex`, `models_tex` and `model_tex` print its Greek letters and other such characters as LaTeX
 commands, as `pylatexenc` gives them but without the `\ensuremath` it puts around them, which
 MathJax doesn't have: `φ` as `\varphi`, and `φx` as `\varphi x`; a letter can be LaTeX to begin
-with, `\varphi` or `p_{1}`, and is printed as it is. Lean gives the sentence letters, and the LaTeX as a format
-string with a field for each, so only the letters are turned into LaTeX, and the rest is as
+with, `\varphi` or `p_{1}`, and is printed as it is. Lean gives the sentence letters, and is told what
+to print for each, so only the letters are turned into LaTeX, and the rest is as
 Lean has it. `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, then `∧`, `∨`, `→`,
 `↔`, and what `≺` and `≼` compare must be written as boxed formulas: `□p ≺ □q ∧ r` is
 `(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't parse, but `¬(□p ≺ □q)` does. Each method raises
@@ -179,13 +180,10 @@ with Decider("/path/to/decide-provability", timeout=10) as d:
     d.closed("□(□p → p) → □p")     # True: the Decider is as it was
 ```
 
-A method raises `TimeoutError` if Lean takes longer than that. Lean is given the timeout with
-the tableau, and stops by itself: it looks at the clock as it builds the tableau, and as it
-prints it or takes the models from it, and gives up a few hundredths of a second after its
-time has passed, so the next request finds the REPL as it was. Nothing stops Lean from outside
-short of killing it, and that is what is done where it doesn't look at the clock, which is in
-anything but a tableau, or if it has not stopped a second after the timeout: the REPL is
-killed then, and started again, which takes a second more. A sentence whose
+A method raises `TimeoutError` if Lean takes longer than that. Nothing stops Lean from outside
+short of killing it, so that is what is done: the decider is killed, and run again, which
+takes a few hundredths of a second, and the next request finds it as it was, since it keeps
+nothing. A sentence whose
 tableau is too large can still be settled: a non-theorem by a model written by hand, which
 `satisfied` checks with no tableau, and a theorem `A → B` by a lemma `L`, from the tableaux of
 `A → L` and `A ∧ L → B`.
@@ -232,11 +230,9 @@ conclusion from its own provability, ends with the lemma `(["□g → g"], "g")`
 
 ## Setup
 
-Check out the decider. It requires the REPL as a Lake dependency, at the tag for its toolchain,
-and builds it as an executable of its own, with the library compiled in, so it is fetched and
-built with the project and nothing is fetched from Python;
-[`lean-interact`](https://github.com/augustepoiroux/LeanInteract) is pointed at that checkout.
-`lake` is run in the project's directory, so it must be on the path, as elan installs it.
+Check out the decider. It needs nothing but Lean, and the wrapper runs the executable that it
+builds, so nothing is fetched from Python. `lake` is run in the project's directory, so it
+must be on the path, as elan installs it.
 
 ## Tests
 
@@ -259,9 +255,9 @@ file: nothing else reads one.
 conclusion, and for each way a chain can fail, one that does, with the flaw that is found.
 
 `tests/test_timeout.py` gives a `Decider` a second for a tableau that takes much longer, and
-checks that it raises `TimeoutError`, whatever was asked of the whole tableau, and is as it was
-after, with the REPL it had; that the sentence is tried again when it is asked again; and that
-a request which doesn't stop by itself is killed, with the `Decider` as it was after that too.
+checks that it raises `TimeoutError`, whatever was asked of the whole tableau, and is as it
+was after; that the sentence is tried again when it is asked again; and that whether it
+closes is known all the same, at its first open branch.
 
 `tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
 non-theorem on each of its countermodels, as a frame with letters and orders given, which must

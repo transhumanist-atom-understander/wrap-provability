@@ -48,7 +48,7 @@ def test_random(decider, A):
         assert found is not None or not satisfied(B, model)
 
 
-def test_by_hand(decider):
+def test_by_hand(decider, lean):
     assert decider.model_on("¬(□p → p)", "{}") == "{}"
     assert decider.model_on("p ∧ ¬q", "{}") == '{ letters := ["p"] }'
     # an order is given where the sentence asks for one, and a circle can't be
@@ -59,7 +59,7 @@ def test_by_hand(decider):
     # one order at one world and the other at another: so the frame has to have two
     assert decider.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}] }") is None
     found = decider.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}, {}] }")
-    assert decider._eval(f"Tableau.model ({found})") == found
+    assert lean(f"import RTableau\n#eval IO.print ({found} : Tableau.Model).lean").strip() == found
     assert found == '{ sees := [\n  { order := [["□p"], ["□q"]] },\n  { order := [["□q"], ["□p"]] } ] }'
     # the frame is all that is given: Löb's axiom fails on none, and ¬□⊥ wants a world below
     assert decider.model_on("¬(□(□p → p) → □p)", "{ sees := [{ sees := [{}] }, {}] }") is None

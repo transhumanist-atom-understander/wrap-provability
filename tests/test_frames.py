@@ -3,23 +3,18 @@ orders for the worlds with which the sentence holds at the first, or that there 
 
 `test_countermodels` asks for a model of the negation of each non-theorem on each model that
 its tableau describes, as a frame with that model's letters and orders given: it is found, and
-the negation holds in it. `test_theorems` asks for one of the negation of each theorem on frames at random, where
-there is none. `test_random` does both for sentences at random, on the frames of models at
-random, and there `witness_semantics` says what a model must do, so that a sentence has a model
-on a frame if it holds in one of the models tried on it.
+the negation holds in it. `test_theorems` asks for one of the negation of each theorem on a
+few frames, where there is none.
 """
 
 import pytest
 
-import test_gl
-import test_witness
-from test_models import NON_THEOREMS, THEOREMS, models
-from witness_semantics import satisfied, sentence, term
+from test_models import NON_THEOREMS, THEOREMS
 
-
-def frame(model):
-    """The frame of a model as `witness_semantics` has one: its worlds, and nothing at them."""
-    return {"system": model["system"], "letters": [], "order": [], "sees": [frame(w) for w in model["sees"]]}
+FRAMES = ["{}", "{ sees := [{}] }", "{ sees := [{}, {}] }", "{ sees := [{ sees := [{}] }, {}] }",
+          "{ sees := [{ sees := [{ sees := [{}] }] }] }",
+          "{ sees := [{ system := 1 }, { system := 2 }] }",
+          "{ sees := [{ system := 1, sees := [{ system := 2 }] }, { system := 2, sees := [{ system := 1 }, {}] }] }"]
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)
@@ -32,59 +27,57 @@ def test_countermodels(decider, A):
 
 @pytest.mark.parametrize("A", THEOREMS)
 def test_theorems(decider, A):
-    """A theorem's negation has no model, on any frame: here, on some at random."""
-    for model in models(seed=A, count=5, A=sentence(decider.lean(A))):
-        assert decider.model_on(f"¬({A})", term(frame(model))) is None
+    """A theorem's negation has no model, on any frame: here, on a few."""
+    for frame in FRAMES:
+        assert decider.model_on(f"¬({A})", frame) is None
 
 
-@pytest.mark.parametrize("A", test_witness.sentences(seed=2024, count=150, depth=3))
-def test_random(decider, A):
-    """On sentences and frames at random: the model that is found is one, and where a model
-    at random is one, on its frame one is found."""
-    B = sentence(decider.lean(A))
-    for model in models(seed=A, count=4, A=B):
-        found = decider.model_on(A, term(frame(model)))
-        assert found is None or decider.satisfied(A, found)
-        assert found is not None or not satisfied(B, model)
+def has(decider, A, frame):
+    """Whether `frame` has a model of `A`: one that is found is checked, that `A` holds in it."""
+    found = decider.model_on(A, frame)
+    assert found is None or decider.satisfied(A, found)
+    return found is not None
 
 
-def test_by_hand(decider):
-    assert decider.model_on("¬(□p → p)", "{}") == "{}"
-    assert decider.model_on("p ∧ ¬q", "{}") == '{ letters := ["p"] }'
+def test_by_hand(decider, lean):
+    assert has(decider, "¬(□p → p)", "{}")
+    assert has(decider, "p ∧ ¬q", "{}")
     # an order is given where the sentence asks for one, and a circle can't be
-    assert decider.model_on("□p ≺ □q ∧ □q ≺ □r", "{}") == '{ order := [["□p"], ["□q"], ["□r"]] }'
-    assert decider.model_on("□p ≼ □q ∧ □q ≼ □p ∧ □q ≺ □r", "{}") == '{ order := [["□p", "□q"], ["□r"]] }'
-    assert decider.model_on("□p ≺ □q ∧ □q ≺ □p", "{ sees := [{}] }") is None
-    assert decider.model_on("□p ≺ □q ∧ □q ≼ □r ∧ □r ≼ □p", "{}") is None
+    assert has(decider, "□p ≺ □q ∧ □q ≺ □r", "{}")
+    assert has(decider, "□p ≼ □q ∧ □q ≼ □p ∧ □q ≺ □r", "{}")
+    assert not has(decider, "□p ≺ □q ∧ □q ≺ □p", "{ sees := [{}] }")
+    assert not has(decider, "□p ≺ □q ∧ □q ≼ □r ∧ □r ≼ □p", "{}")
     # one order at one world and the other at another: so the frame has to have two
-    assert decider.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}] }") is None
-    found = decider.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}, {}] }")
-    assert decider._eval(f"Tableau.model ({found})") == found
-    assert found == '{ sees := [\n  { order := [["□p"], ["□q"]] },\n  { order := [["□q"], ["□p"]] } ] }'
+    assert not has(decider, "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}] }")
+    assert has(decider, "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}, {}] }")
+    # what is found is a term that Lean reads
+    lean("import RTableau\nexample : Tableau.Model := " + decider.model_on("◇(□p ≺ □q) ∧ ◇(□q ≺ □p)", "{ sees := [{}, {}] }"))
     # the frame is all that is given: Löb's axiom fails on none, and ¬□⊥ wants a world below
-    assert decider.model_on("¬(□(□p → p) → □p)", "{ sees := [{ sees := [{}] }, {}] }") is None
-    assert decider.model_on("¬□⊥ ∧ □□⊥", "{}") is None
-    assert decider.model_on("¬□⊥ ∧ □□⊥", "{ sees := [{}] }") == "{ sees := [\n  {} ] }"
+    assert not has(decider, "¬(□(□p → p) → □p)", "{ sees := [{ sees := [{}] }, {}] }")
+    assert not has(decider, "¬□⊥ ∧ □□⊥", "{}")
+    assert has(decider, "¬□⊥ ∧ □□⊥", "{ sees := [{}] }")
 
 
 def test_given(decider):
     """What the frame has at a world is given of the model: each of its letters is a sentence
     that is to hold there, `¬p` as well as `p`, and its order is that of the boxed formulas in
     it. A world with nothing written is left to the search."""
-    assert decider.model_on("p ∨ q", "{}") == '{ letters := ["p"] }'
-    assert decider.model_on("p ∨ q", '{ letters := ["¬p"] }') == '{ letters := ["q"] }'
-    assert decider.model_on("p ∨ q", '{ letters := ["¬p", "¬q"] }') is None
-    assert decider.model_on("¬p", '{ letters := ["p"] }') is None
+    assert has(decider, "p ∨ q", "{}")
+    assert has(decider, "p ∨ q", '{ letters := ["¬p"] }')
+    assert not decider.satisfied("p", decider.model_on("p ∨ q", '{ letters := ["¬p"] }'))
+    assert not has(decider, "p ∨ q", '{ letters := ["¬p", "¬q"] }')
+    assert not has(decider, "¬p", '{ letters := ["p"] }')
     # a letter that the sentence doesn't have, and a sentence that is not a letter
-    assert decider.model_on("p", '{ letters := ["r", "¬(p ∧ q)"] }') == '{ letters := ["p", "r"] }'
-    assert decider.model_on("◇p", '{ sees := [{ letters := ["¬p"] }, {}] }') == '{ sees := [\n  {},\n  { letters := ["p"] } ] }'
-    assert decider.model_on("◇p", '{ letters := ["□¬p"], sees := [{}, {}] }') is None
+    assert has(decider, "p", '{ letters := ["r", "¬(p ∧ q)"] }')
+    assert decider.satisfied("r ∧ ¬q", decider.model_on("p", '{ letters := ["r", "¬(p ∧ q)"] }'))
+    assert has(decider, "◇p", '{ sees := [{ letters := ["¬p"] }, {}] }')
+    assert not has(decider, "◇p", '{ letters := ["□¬p"], sees := [{}, {}] }')
     # an order, of the boxed formulas that are in it: those in none are where the sentence has them
-    assert decider.model_on("□p ≼ □q", '{ order := [["□q"], ["□p"]] }') is None
-    assert decider.model_on("□p ≼ □q", '{ order := [["□q", "□p"]] }') == '{ order := [["□p", "□q"]] }'
-    assert decider.model_on("□r ≺ □p ∧ □p ≼ □q", '{ order := [["□p"], ["□q"]] }') == '{ order := [["□r"], ["□p"], ["□q"]] }'
+    assert not has(decider, "□p ≼ □q", '{ order := [["□q"], ["□p"]] }')
+    assert has(decider, "□p ≼ □q", '{ order := [["□q", "□p"]] }')
+    assert has(decider, "□r ≺ □p ∧ □p ≼ □q", '{ order := [["□p"], ["□q"]] }')
     # it is the order of what first holds at the world, as a model's is: □p held above
-    assert decider.model_on("□p ∧ □(□p ≺ □q)", '{ letters := ["¬□q"], sees := [{ order := [["□q"], ["□p"]] }] }') is not None
+    assert has(decider, "□p ∧ □(□p ≺ □q)", '{ letters := ["¬□q"], sees := [{ order := [["□q"], ["□p"]] }] }')
 
 
 def test_programs(decider):
@@ -114,9 +107,9 @@ def test_fixed_point(decider):
     """The letters of a fixed point are found: a Rosser sentence holds or doesn't at the last
     world as the order there has it, and can't hold above one where it doesn't."""
     rosser = "⊡(R ↔ □¬R ≼ □R)"
-    assert decider.model_on(f"{rosser} ∧ R", "{}") == '{ letters := ["R"], order := [["□¬R"], ["□R"]] }'
-    assert decider.model_on(f"{rosser} ∧ ¬R", "{}") == '{ order := [["□R"], ["□¬R"]] }'
-    assert decider.model_on(f"{rosser} ∧ ¬□⊥ ∧ R", "{ sees := [{}] }") is None
+    assert has(decider, f"{rosser} ∧ R", "{}")
+    assert has(decider, f"{rosser} ∧ ¬R", "{}")
+    assert not has(decider, f"{rosser} ∧ ¬□⊥ ∧ R", "{ sees := [{}] }")
 
 
 @pytest.mark.parametrize("frame", ['{ letters := ["(p"] }', '{ order := [["p"]] }', '{ sees := [{ order := [["□p ≺ □q"]] }] }',

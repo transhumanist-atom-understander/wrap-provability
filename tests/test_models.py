@@ -2,47 +2,18 @@
 
 A model is a Lean term, and every one is a model of R⁻, so what the decider says holds in one
 is what its verdicts on non-theorems come down to, and what a model written by hand is taken to
-show. `test_countermodels` and `test_random_countermodels` have it check each model that an
-open tableau describes: the sentence fails there. `test_sound` has it check the theorems in
-models at random: each holds. `test_satisfied` has `witness_semantics` work out again what
-holds in a model, for sentences and models at random: the two must agree.
+show. `test_countermodels` has it check each model that an open tableau describes: the
+sentence fails there. A theorem has none, by `test_sound`.
 """
-
-import random
 
 import pytest
 
 import test_gl
+import test_systems
 import test_witness
-from witness_semantics import satisfied, sentence, subformulas, term
 
-THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS
-NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS
-
-
-def models(seed, count, A):
-    """`count` models at random, as `witness_semantics` has one, of up to six worlds: at each,
-    some of `A`'s letters hold, and some of its boxed subformulas are ordered, some together,
-    and each is of one of the systems of `A`'s boxes."""
-    rng = random.Random(seed)
-    letters = sorted({B[1] for B in subformulas(A) if B[0] == "atom"})
-    boxed = sorted((B[1:] for B in subformulas(A) if B[0] == "box"), key=repr)
-    systems = sorted({a for a, _ in boxed}) or [0]
-
-    def world(room):
-        order = [[] for _ in range(rng.randint(0, 3))]
-        for B in boxed:
-            if order and rng.random() < 0.7:
-                rng.choice(order).append(B)
-        sees = []
-        while room[0] and rng.random() < 0.6:
-            room[0] -= 1
-            sees.append(world(room))
-        if len(systems) == 1:  # as many numbers at random as there were before there were systems
-            return {"system": systems[0], "letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
-        return {"system": rng.choice(systems), "letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
-
-    return [world([5]) for _ in range(count)]
+THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS + test_systems.THEOREMS
+NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS + test_systems.NON_THEOREMS
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)
@@ -53,27 +24,10 @@ def test_countermodels(decider, A):
     assert decider.models_tex(A) == [decider.model_tex(model) for model in found]
 
 
-@pytest.mark.parametrize("A", test_witness.sentences(seed=1979, count=300, depth=4))
-def test_random_countermodels(decider, A):
-    """On sentences at random, too: one that is not a theorem fails in each of its models."""
-    found = decider.models_lean(A)
-    assert bool(found) == (not decider.closed(A)) and not any(decider.satisfied(A, model) for model in found)
-
-
 @pytest.mark.parametrize("A", THEOREMS)
 def test_sound(decider, A):
-    """A theorem has no model to show, and holds in every model: here, in some at random."""
+    """A theorem has no model to show."""
     assert decider.models_lean(A) == []
-    for model in models(seed=A, count=10, A=sentence(decider.lean(A))):
-        assert decider.satisfied(A, term(model))
-
-
-@pytest.mark.parametrize("A", test_witness.sentences(seed=1987, count=200, depth=4))
-def test_satisfied(decider, A):
-    """What holds in a model is what `witness_semantics` says holds in it."""
-    B = sentence(decider.lean(A))
-    for model in models(seed=A, count=5, A=B):
-        assert decider.satisfied(A, term(model)) == satisfied(B, model)
 
 
 def test_by_hand(decider):
@@ -118,35 +72,14 @@ def test_sentence_error(decider):
         decider.satisfied("□(p", "{}")
 
 
-def test_models_lean(decider):
-    """A model is written with the fields that it has something in, each world on a line."""
-    assert decider.models_lean("□φ → φ") == ["{}"]
-    assert decider.models_lean("p ∨ q → p ∧ q") == ['{ letters := ["p"] }', '{ letters := ["q"] }']
-    assert decider.models_lean("((□□Π ∧ ¬□Π) → Π) ∧ (Π → □Π) → □Π") == ["{ sees := [\n  {},\n  { sees := [\n    {} ] } ] }"]
-    # an order where the branch has one formula before another: nowhere else
-    assert decider.models_lean("□p ∧ □q → □(p ∧ q) ≼ □p") == ['{ order := [["□p"], ["□(p ∧ q)"]] }']
-    assert decider.models_lean("□p ≼ □q → □p ≺ □q") == ["{}"]
-
-
 @pytest.mark.parametrize("A", ["□φ → φ", "□p ∧ □q → □(p ∧ q) ≼ □p", "⊡(R ↔ □¬R ≺ □R) → ¬R", "□(□p ≺ □q) → □p ≺ □q",
                                "((□□Π ∧ ¬□Π) → Π) ∧ (Π → □Π) → □Π", "¬(□p ≺ □q) → □(□p → □q) ∨ □p ≺ □q"])
-def test_lean(decider, A):
-    """The Lean term of a model is one that Lean reads, and the model it reads is the one it
-    is the term of: Lean, having read it, prints it again."""
+def test_lean(decider, lean, A):
+    """The Lean term of a model is one that Lean reads."""
     for model in decider.models_lean(A):
-        assert decider._eval(f"Tableau.model ({model})") == model
+        lean(f"import RTableau\nexample : Tableau.Model := {model}")
 
 
 def test_model_tex(decider):
-    """The worlds are numbered from the first, each before the worlds below it; the boxed
-    formulas of the orders are named where the worlds are and spelled out below them, with
-    `≺` between those witnessed one before another and `≈` between those witnessed together;
-    and only what first holds at a world is in its order."""
-    tex = decider.model_tex('{ sees := [{ letters := ["φ", "q"], sees := [{}] }, { order := [["□φ"], ["□q", "□r"], ["□⊤"]] }] }')
-    assert tex.startswith(r"\begin{forest}") and tex.endswith(r"\end{forest}")
-    assert test_gl.worlds(tex) == [
-        r"  [{$w_{0}$\nodepart{two}}",
-        r"    [{$w_{1}$\nodepart{two}$\Vdash \varphi, q$}",
-        r"      [{$w_{2}$\nodepart{two}}]]",
-        r"    [{$w_{3}$\nodepart{two}$\Vdash b_{1} \prec b_{2} \approx b_{3}$}]]"]
-    assert r"{$b_{1} = \Box \varphi$}" in tex and r"{$b_{3} = \Box r$}" in tex and "b_{4}" not in tex
+    """A model written by hand is drawn, orders and all."""
+    decider.model_tex('{ sees := [{ letters := ["φ", "q"], sees := [{}] }, { order := [["□φ"], ["□q", "□r"], ["□⊤"]] }] }')

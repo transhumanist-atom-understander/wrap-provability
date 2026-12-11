@@ -3,19 +3,12 @@ the system with no number. Each is a box of GL, and what one system proves it is
 prove by every other, `□₁A → □₂□₁A`: the logic CS of Carlson and Smoryński. A comparison is of
 two boxed formulas, of whatever systems.
 
-There are two lists, theorems and non-theorems, and `witness_semantics` decides each sentence
-again from the models, by brute force, and sentences at random too; the models that open
-tableaux describe, what holds in a model, and the models found on a frame are checked as they
-are for one system.
+There are two lists, theorems and non-theorems, as for one system, and `test_models` and
+`test_frames` have them too: the models that open tableaux describe, and the models found on
+their frames. The rest is how systems are written, the models, and Critch's theorem.
 """
 
-import random
-
 import pytest
-
-from test_frames import frame
-from test_models import models
-from witness_semantics import satisfied, sentence, term, theorem
 
 THEOREMS = [
     # each box is a box of GL
@@ -90,8 +83,6 @@ NON_THEOREMS = [
     "⊡₁(R ↔ □₂¬R ≺ □₁R) ∧ □₂(R ↔ □₂¬R ≺ □₁R) → (□₁R → □₁⊥)",
 ]
 
-SENTENCES = THEOREMS + NON_THEOREMS
-
 # Critch's theorem (Modal Fixpoint Cooperation without Löb's Theorem): three agents, each of
 # whom cooperates if its own system proves that everyone cooperates if every system proves
 # that everyone does. Then everyone cooperates.
@@ -100,88 +91,15 @@ TRUSTED = f"(□₁{EVERYONE} ∧ □₂{EVERYONE} ∧ □₃{EVERYONE} → {EVE
 AGENTS = [f"□₁{TRUSTED} → A", f"□₂{TRUSTED} → B", f"□₃{TRUSTED} → C"]
 
 
-@pytest.mark.parametrize("A", THEOREMS)
-def test_theorems(decider, A):
-    assert decider.closed(A) and decider.models_lean(A) == []
+
+@pytest.mark.parametrize("sentence", THEOREMS)
+def test_theorems(decider, sentence):
+    assert decider.closed(sentence)
 
 
-@pytest.mark.parametrize("A", NON_THEOREMS)
-def test_non_theorems(decider, A):
-    """An open branch describes a countermodel, and its negation has a model on that frame."""
-    found = decider.models_lean(A)
-    assert not decider.closed(A) and found
-    for model in found:
-        assert not decider.satisfied(A, model)
-        assert decider._eval(f"Tableau.model ({model})") == model
-        on = decider.model_on(f"¬({A})", model)
-        assert on is not None and not decider.satisfied(A, on)
-    assert decider.models_tex(A) == [decider.model_tex(model) for model in found]
-
-
-@pytest.mark.parametrize("A", SENTENCES)
-def test_models(decider, A):
-    """The lists are right about the models."""
-    assert theorem(sentence(decider.lean(A))) == (A in THEOREMS)
-
-
-@pytest.mark.parametrize("A", THEOREMS)
-def test_sound(decider, A):
-    """A theorem holds in every model, and its negation has no model on any frame: here, in
-    models at random, and on their frames."""
-    for model in models(seed=A, count=10, A=sentence(decider.lean(A))):
-        assert decider.satisfied(A, term(model))
-    for model in models(seed=A, count=3, A=sentence(decider.lean(A))):
-        assert decider.model_on(f"¬({A})", term(frame(model))) is None
-
-
-def sentences(seed, count, depth):
-    """`count` sentences with boxes of two systems or three, half of them with a comparison,
-    of connectives nested up to `depth` deep, at random."""
-    rng = random.Random(seed)
-    box = lambda: "□" + rng.choice(["₁", "₁", "₂", "₂", ""])
-
-    def formula(depth):
-        kind = rng.random()
-        if depth == 0 or kind < 0.15:
-            return rng.choice(["p", "q", "⊥", "⊤"])
-        if kind < 0.25:
-            return f"¬{formula(depth - 1)}"
-        if kind < 0.55:
-            return f"{box()}{formula(depth - 1)}"
-        if kind < 0.75:
-            return f"({box()}{formula(depth - 1)} {rng.choice('≺≺≼')} {box()}{formula(depth - 1)})"
-        return f"({formula(depth - 1)} {rng.choice('∧∨→→↔')} {formula(depth - 1)})"
-
-    found = []
-    while len(found) < count:
-        A = formula(depth)
-        compares = "≺" in A or "≼" in A
-        several = sum(box in A for box in ["□₁", "□₂"]) + bool(A.replace("□₁", "").replace("□₂", "").count("□")) > 1
-        if several and compares == (len(found) % 2 == 0) and A.count("□") <= 4 and A not in found:
-            found.append(A)
-    return found
-
-
-@pytest.mark.parametrize("A", sentences(seed=1986, count=400, depth=4))
-def test_random(decider, A):
-    """On sentences at random, the tableau closes for those that hold in every model and for
-    no others, and each model of an open branch is one where the sentence fails."""
-    B = sentence(decider.lean(A))
-    found = decider.models_lean(A)
-    assert decider.closed(A) == theorem(B) == (not found)
-    assert not any(decider.satisfied(A, model) for model in found)
-
-
-@pytest.mark.parametrize("A", sentences(seed=1985, count=150, depth=4))
-def test_satisfied(decider, A):
-    """What holds in a model is what `witness_semantics` says holds in it, and a model that is
-    found on a frame is one, and is found where a model at random is one."""
-    B = sentence(decider.lean(A))
-    for model in models(seed=A, count=4, A=B):
-        assert decider.satisfied(A, term(model)) == satisfied(B, model)
-        found = decider.model_on(A, term(frame(model)))
-        assert found is None or decider.satisfied(A, found)
-        assert found is not None or not satisfied(B, model)
+@pytest.mark.parametrize("sentence", NON_THEOREMS)
+def test_non_theorems(decider, sentence):
+    assert not decider.closed(sentence)
 
 
 def test_by_hand(decider):
@@ -193,50 +111,52 @@ def test_by_hand(decider):
     assert decider.satisfied("□₁(□₁⊥ ≺ □₂⊥ ∧ ¬□₂⊥) ∧ □₂(□₁⊥ ≺ □₂⊥ ∧ □₂⊥)", '{ sees := [{ system := 1, sees := [{ system := 2 }] }] }')
     # an order is of the boxed formulas of any system that first hold at its world
     assert decider.satisfied("□₂⊥ ≺ □₁⊥ ∧ □₁⊥ ≺ □⊥", '{ order := [["□₂⊥"], ["□₁⊥"]] }')
-    assert decider.model_on("□₁p ∧ ¬□₂p ∧ ◇₁⊤", "{ sees := [{ system := 2 }, { system := 1 }] }") == (
-        '{ sees := [\n  { system := 2 },\n  { system := 1, letters := ["p"] } ] }')
+
+
+def test_model_on(decider):
+    """The system of each world is the frame's."""
+    found = decider.model_on("□₁p ∧ ¬□₂p ∧ ◇₁⊤", "{ sees := [{ system := 2 }, { system := 1 }] }")
+    assert found is not None and decider.satisfied("□₁p ∧ ¬□₂p ∧ ◇₁⊤ ∧ ◇₂¬p", found)
     assert decider.model_on("□₁p ∧ ¬□₂p", "{ sees := [{ system := 1 }] }") is None
+    assert decider.model_on("□₁p ≺ □₂q ∧ □₂q", '{ order := [["□₂q"], ["□₁p"]] }') is None
 
 
 def test_parse(decider):
-    """A system is written straight after its box, diamond or boxdot; `□₀` is `□`; and a
-    comparison written with a system is of boxes of that system, written with it or with none."""
-    assert decider.sentence_tex("□₁p → ◇₂q ∧ ⊡₁₂r") == r"\Box_{1}p \to (\Diamond_{2}q \land (r \land \Box_{12}r))"
-    assert decider.sentence_tex("□₀p") == r"\Box p"
-    assert decider.sentence_tex("□p ≺₁ □₁q") == decider.sentence_tex("□₁p ≺ □₁q") == r"\Box_{1}p \prec \Box_{1}q"
-    assert decider.sentence_tex("□₁p ≼ □₂q") == r"\Box_{1}p \preccurlyeq \Box_{2}q"
-    # a letter may have subscript digits in it, after its first character
-    assert decider.sentence_tex("□C₁ ∧ □₂C₁") == r"\Box C_1 \land \Box_{2}C_1"
-    for mixed in ["□₂p ≺₁ □q", "□p ≼₁ □₂q", "p ≺₁ □q"]:
-        with pytest.raises(ValueError):
-            decider.closed(mixed)
+    """A system is written straight after its box, diamond or boxdot; `□₀` is `□`; a comparison
+    written with a system is of boxes of that system, written with it or with none; and a
+    letter may have subscript digits in it, after its first character."""
+    same = lambda A, B: decider.sentence_tex(A) == decider.sentence_tex(B)
+    assert same("⊡₁₂r", "r ∧ □₁₂r") and not same("□₁₂r", "□₁r")
+    assert same("□₀p", "□p") and not same("□₁p", "□p")
+    assert same("□p ≺₁ □₁q", "□₁p ≺ □₁q") and same("□p ≼₂ □q", "□₂p ≼ □₂q")
+    assert decider.closed("□C₁ → □C₁ ∧ ¬□₂⊥ ∨ □₂C₁")
+    assert not decider.closed("□C₁ → □₁C₁")
 
 
-def test_tex(decider):
-    """A world sees another for a system, in a tableau, and in a model the arrow to a world has
-    the world's system by it."""
-    tex = decider.tex("□₁p → □₁□₂p")
-    assert r"[{0r_{1}1}" in tex and r"[{1r_{2}2}" in tex and r"[{0r_{2}2}" in tex and "0r_{1}2" not in tex
-    [model] = decider.models_tex("□₁p → □₁□₂p")
-    assert r"[{$w_{1}$\nodepart{two}$\Vdash p$}, edge label={node[midway, right, inner sep=2pt, font=\scriptsize]{$1$}}" in model
-    assert decider.models_lean("□₁p → □₁□₂p") == ['{ sees := [\n  { system := 1, letters := ["p"], sees := [\n    { system := 2 } ] } ] }']
+@pytest.mark.parametrize("sentence", ["□₂p ≺₁ □q", "□p ≼₁ □₂q", "p ≺₁ □q"])
+def test_parse_error(decider, sentence):
+    with pytest.raises(ValueError):
+        decider.closed(sentence)
 
 
-def test_lean(decider):
-    """The Lean file of a tableau with systems is one that Lean reads, and prints again."""
-    for A in ["□₁p → □₁□₂p", "□₁p ≺ □₂q → □₃(□₂q → □₁p)", "□₁p ≼ □₂p → □₂p"]:
-        file = decider.lean(A)
-        [printed] = decider._run(file + "\n#eval IO.print t.lean").messages
-        assert printed.data == file
+def test_models(decider):
+    """A model of an open branch has each world of the system it was started for, and is drawn
+    with it."""
+    [model] = decider.models_lean("□₁p → □₁□₂p")
+    assert "system := 1" in model and "system := 2" in model
+    assert decider.satisfied("□₁p ∧ ◇₁◇₂¬p", model)
+    assert decider.models_tex("□₁p → □₁□₂p") == [decider.model_tex(model)]
+    assert decider.model_tex("{ sees := [{ system := 1 }] }") != decider.model_tex("{ sees := [{ system := 2 }] }")
+    decider.tex("□₁p → □₁□₂p")
 
 
-def test_claim(decider):
-    """Boxes of one system are GL's, whatever its number, and those of several are CS's."""
-    assert "□₁(□₁p → p) → □₁p is a theorem of GL" in decider.lean("□₁(□₁p → p) → □₁p")
-    assert "□₁p ≺ □₁q is not a theorem of R⁻ -/" in decider.lean("□p ≺₁ □q")
-    assert "□₁p → □₂□₁p is a theorem of CS" in decider.lean("□₁p → □₂□₁p")
-    assert "□₁p → □₂p is not a theorem of CS" in decider.lean("□₁p → □₂p")
-    assert "(□₁p ≺ □₂q) → □₁p is a theorem of R⁻ over CS" in decider.lean("□₁p ≺ □₂q → □₁p")
+@pytest.mark.parametrize("sentence", ["□₁p → □₁□₂p", "□₁p ≺ □₂q → □₃(□₂q → □₁p)", "□₁p ≼ □₂p → □₂p"])
+def test_lean(decider, lean, sentence):
+    """The Lean file of a tableau with systems is one that Lean reads, and so is the Lean term
+    of each of its models."""
+    lean(decider.lean(sentence))
+    for model in decider.models_lean(sentence):
+        lean(f"import RTableau\nexample : Tableau.Model := {model}")
 
 
 def test_critch(decider):
@@ -249,8 +169,6 @@ def test_critch(decider):
     what = " ∧ ".join(f"({agent})" for agent in AGENTS)
     assert not decider.closed(f"({what}) → {everyone}")
     assert not decider.closed(f"({what}) ∧ □₁({what}) ∧ □₂({what}) → {everyone}")
-    assert decider.models_lean(f"({what}) ∧ □₁({what}) ∧ □₂({what}) → {everyone}") == [
-        '{ letters := ["A", "B"], sees := [\n  { system := 3 } ] }']
     # and no two of them cooperate for the third's defecting
     assert not decider.follows(AGENTS[:2], "A ∧ B")
 

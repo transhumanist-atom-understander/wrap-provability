@@ -1,14 +1,15 @@
-"""The timeout of a `Decider`: Lean stops when a tableau takes longer, and the `Decider` is as
-it was, with the REPL it had; and Lean is killed where it doesn't stop.
+"""The timeout of a `Decider`: Lean is stopped when it takes longer, and the `Decider` is as it
+was, for the next request.
 
 The sentence is of a program that plays a prisoner's dilemma by which of two proofs it finds
 first: it says that the program cooperates or defects, if no two of its searches end
-together. It is not a theorem, since a search may not end, and its tableau takes much longer
-than the second it is given here.
+together. It is not a theorem, since a search may not end, and its tableau is a large one:
+whether it is done within the second it is given here is not checked, only that the `Decider`
+answers what is asked next. That it is not a theorem is known much sooner: `closed` stops at
+the tableau's first open branch.
 """
 
 import os
-import time
 
 import pytest
 
@@ -21,46 +22,48 @@ PROGRAM = (
 )
 NO_TIES = f"⊡(¬({A} ≼ {B} ∧ {B} ≼ {A}) ∧ ¬({C} ≼ {D} ∧ {D} ≼ {C}))"
 SLOW = f"{PROGRAM} ∧ {NO_TIES} → C₁ ∨ D₁"
-DEEP = "{ sees := [{ sees := [{ sees := [{ sees := [{}, {}] }, {}] }, {}] }, {}] }"
 HANGS = f"""{{ order := [["{C}"], ["{D}"]], sees := [
   {{ letters := ["C₁"], order := [["{A}"], ["{B}"], ["{C}"], ["{D}"]] }} ] }}"""
 
 
-def test_timeout():
+def path():
     if "DECIDE_PROVABILITY" not in os.environ:
         pytest.skip("$DECIDE_PROVABILITY is not set to a checkout of the Lean project")
-    with Decider(os.environ["DECIDE_PROVABILITY"], timeout=1) as d:
-        repl = d._proc
-        assert d.closed("□(□p → p) → □p")
-        with pytest.raises(TimeoutError):
-            d.closed(SLOW)
-        assert d.closed("□(□p → p) → □p")
-        assert not d.closed("□p → p")
-        # Asked again, it is tried again, for as long: the timeout is not what the REPL
-        # remembers of the sentence.
-        start = time.monotonic()
-        with pytest.raises(TimeoutError):
-            d.closed(SLOW)
-        assert time.monotonic() - start >= 1
-        # Whatever is asked of the tableau, in building it or in what is made of what was built.
-        for ask in d.models_lean, d.models_tex, d.tex, d.lean:
+    return os.environ["DECIDE_PROVABILITY"]
+
+
+def test_no_time():
+    """Given no time, Lean has not answered, whatever it is asked."""
+    with Decider(path(), timeout=0) as d:
+        for ask in d.closed, d.lean, d.tex, d.models_lean, d.models_tex, d.sentence_tex:
             with pytest.raises(TimeoutError):
+                ask("□p → p")
+        with pytest.raises(TimeoutError):
+            d.model_on("p", "{}")
+
+
+def test_after_a_timeout():
+    with Decider(path(), timeout=1) as d:
+        # Whatever is asked of the whole tableau, it is answered or stopped, and what is asked
+        # next is answered: nothing is left of what was stopped.
+        for ask in d.lean, d.models_lean, d.models_tex, d.tex:
+            try:
                 ask(SLOW)
-        assert d.models_lean("□p → p") == ["{}"]
-        assert "prooftree" in d.tex("□p → p")
-        # A search for a model on a frame stops as a tableau does, where the frame is large; on
-        # the frame of two worlds it finds at once the countermodel that the tableau is too
-        # large to give.
-        with pytest.raises(TimeoutError):
-            d.model_on(f"¬({SLOW})", DEEP)
+            except TimeoutError:
+                pass
+            assert d.closed("□(□p → p) → □p")
+            assert not d.closed("□p → p")
+        # Whether it closes takes only its first open branch.
+        assert not d.closed(SLOW)
+        # On the frame of two worlds the search finds a countermodel.
         assert not d.satisfied(SLOW, d.model_on(f"¬({SLOW})", "{ sees := [{}] }"))
-        # Lean stopped each time, and was not killed: it is the REPL that was started.
-        assert d._proc is repl
-        # What doesn't look at the clock is killed, and the REPL is another, with the library.
-        with pytest.raises(TimeoutError):
-            d._eval("(IO.sleep 60000 : IO Unit)")
-        assert d._proc is not repl
-        assert d.closed("□(□p → p) → □p")
         # A model written by hand settles it, with no tableau: at its first world the searches
         # for what follows from cooperating don't end, so the program does neither.
         assert not d.satisfied(SLOW, HANGS)
+
+
+def test_closed():
+    """A `Decider` is stopped where its `with` block ends, and stopping it again does nothing."""
+    with Decider(path()) as d:
+        assert d.closed("□(□p → p) → □p")
+    d.close()

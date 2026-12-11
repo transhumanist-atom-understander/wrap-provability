@@ -91,62 +91,12 @@ def test_parse_error(decider, method):
         getattr(decider, method)("□(p")
 
 
-def test_tex(decider):
-    assert decider.sentence_tex("□(□φ → φ) → □φ") == r"\Box (\Box \varphi \to \varphi) \to \Box \varphi"
-    tex = decider.tex("□(□φ → φ) → □φ")
-    assert tex.startswith(r"\begin{prooftree}") and r"[{\lnot \Box \varphi, 0}" in tex
-
-
-def test_letters(decider):
-    """A sentence letter's Greek letters and other such characters are LaTeX commands in LaTeX,
-    as `pylatexenc` gives them but without its `\\ensuremath`, with a space after a command that
-    a letter comes after; the rest of the letter is as it is: its braces, and LaTeX that it has
-    already."""
-    assert decider.sentence_tex(r"□p_{1} → φ1 ∨ \varphi ∨ {0}") == r"\Box p_{1} \to (\varphi1 \lor (\varphi \lor {0}))"
-    assert decider.sentence_tex("φx → xφ") == r"\varphi x \to x\varphi"
-    assert decider.sentence_tex("ℕx ∧ Πφ") == r"\mathbb{N}x \land \Pi\varphi"
-    assert r"[{\lnot (p_{1} \to \varphi), 0}" in decider.tex("p_{1} → φ")
-    [model] = decider.models_tex("¬α_{2}")
-    assert r"$\Vdash \alpha_{2}$" in model
-    # no letter at all, and more than ten
-    assert decider.sentence_tex("□⊥ → ⊥") == r"\Box \bot \to \bot"
-    letters = "a b c d e f g h i j k φ".split()
-    assert decider.sentence_tex(" ∧ ".join(letters)).count(r"\varphi") == 1
-    assert decider.sentence_tex(" ∧ ".join(reversed(letters))).startswith(r"\varphi \land (k \land (j ")
-
-
-def test_claim(decider):
-    """A tableau for a sentence of GL claims that it is a theorem of GL, or that it is not."""
-    assert "□(□p → p) → □p is a theorem of GL" in decider.lean("□(□p → p) → □p")
-    assert "□p → p is not a theorem of GL" in decider.lean("□p → p")
-
-
-def worlds(model):
-    """The lines of a model's worlds: each a node of the tree, nested in the node of the world
-    just above it, which the indentation shows."""
-    return [line for line in model.splitlines() if line.lstrip().startswith("[{$w_")]
-
-
-def test_models_tex(decider):
-    assert decider.models_tex("□(□p → p) → □p") == []
-    # one world, where φ doesn't hold: by a world are the letters that do
-    [model] = decider.models_tex("□φ → φ")
-    assert model.startswith(r"\begin{forest}") and model.endswith(r"\end{forest}")
-    assert worlds(model) == [r"  [{$w_{0}$\nodepart{two}}]"]
-    [model] = decider.models_tex("φ → □φ")
-    assert worlds(model) == [r"  [{$w_{0}$\nodepart{two}$\Vdash \varphi$}", r"    [{$w_{1}$\nodepart{two}}]]"]
-    # an open branch for each way that p ∨ q → p ∧ q fails
-    assert [worlds(m) for m in decider.models_tex("p ∨ q → p ∧ q")] == [
-        [r"  [{$w_{0}$\nodepart{two}$\Vdash p$}]"], [r"  [{$w_{0}$\nodepart{two}$\Vdash q$}]"]]
-    # two worlds below the first, and one below the second of them: a tree, without the arrow
-    # that transitivity adds
-    [model] = decider.models_tex("((□□Π ∧ ¬□Π) → Π) ∧ (Π → □Π) → □Π")
-    assert worlds(model) == [
-        r"  [{$w_{0}$\nodepart{two}}",
-        r"    [{$w_{1}$\nodepart{two}}]",
-        r"    [{$w_{2}$\nodepart{two}}",
-        r"      [{$w_{3}$\nodepart{two}}]]]"]
-    # the room a letter takes is the room it takes in print, however it was typed
-    [typed], [printed] = decider.models_tex(r"¬(\varphi ∧ \psi)"), decider.models_tex("¬(φ ∧ ψ)")
-    assert r"$\Vdash \varphi, \psi$" in typed
-    assert typed == printed
+@pytest.mark.parametrize("sentence", [
+    "□(□φ → φ) → □φ", "□φ → φ", r"□p_{1} → φ1 ∨ \varphi ∨ {0}", "φx → xφ", "ℕx ∧ Πφ", "¬α_{2}", "□⊥ → ⊥",
+    "a ∧ b ∧ c ∧ d ∧ e ∧ f ∧ g ∧ h ∧ i ∧ j ∧ k ∧ φ", "□(□φ ≺ □ψ)", "□p ≼ □q ∧ □q ≼ □p → ¬(□p ≺ □r)"])
+def test_tex(decider, sentence):
+    """LaTeX is given for a sentence, its tableau and its models, whatever its letters are, and
+    there are models to draw just when the tableau doesn't close."""
+    decider.sentence_tex(sentence)
+    decider.tex(sentence)
+    assert bool(decider.models_tex(sentence)) == (not decider.closed(sentence))

@@ -4,7 +4,8 @@ it was, with the REPL it had; and Lean is killed where it doesn't stop.
 The sentence is of a program that plays a prisoner's dilemma by which of two proofs it finds
 first: it says that the program cooperates or defects, if no two of its searches end
 together. It is not a theorem, since a search may not end, and its tableau takes much longer
-than the second it is given here.
+than the second it is given here. That it is not a theorem is known much sooner: `closed`
+stops at the tableau's first open branch, and has no timeout to meet.
 """
 
 import os
@@ -33,17 +34,19 @@ def test_timeout():
         repl = d._proc
         assert d.closed("□(□p → p) → □p")
         with pytest.raises(TimeoutError):
-            d.closed(SLOW)
+            d.lean(SLOW)
         assert d.closed("□(□p → p) → □p")
         assert not d.closed("□p → p")
         # Asked again, it is tried again, for as long: the timeout is not what the REPL
         # remembers of the sentence.
         start = time.monotonic()
         with pytest.raises(TimeoutError):
-            d.closed(SLOW)
+            d.lean(SLOW)
         assert time.monotonic() - start >= 1
+        # Whether it closes takes only its first open branch, which is soon come to.
+        assert not d.closed(SLOW)
         # Whatever is asked of the tableau, in building it or in what is made of what was built.
-        for ask in d.models_lean, d.models_tex, d.tex, d.lean:
+        for ask in d.models_lean, d.models_tex, d.tex:
             with pytest.raises(TimeoutError):
                 ask(SLOW)
         assert d.models_lean("□p → p") == ["{}"]

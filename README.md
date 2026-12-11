@@ -21,7 +21,9 @@ with Decider("/path/to/decide-provability") as d:
 
 A tableau is spoken of by its sentence. Nothing is kept of it: Lean builds it for each thing
 that is asked of it, in well under a millisecond for a sentence like these, where the request
-itself takes a few milliseconds.
+itself takes a few milliseconds. `closed` has it built only as far as its first open branch,
+which is as far as it takes to know that it doesn't close: a sentence that is not a theorem
+is often known not to be long before its tableau would be done.
 
 A tableau that doesn't close has open branches, and each describes a countermodel.
 `models_lean` gives them as a list, from the leftmost branch to the rightmost, with one model
@@ -257,7 +259,8 @@ file: nothing else reads one.
 conclusion, and for each way a chain can fail, one that does, with the flaw that is found.
 
 `tests/test_timeout.py` gives a `Decider` a second for a tableau that takes much longer, and
-checks that it raises `TimeoutError`, whatever was asked of the tableau, and is as it was
+checks that it raises `TimeoutError`, whatever was asked of the tableau but whether it closes,
+which is known at its first open branch, and is as it was
 after, with the REPL it had; that the sentence is tried again when it is asked again; and that
 a request which doesn't stop by itself is killed, with the `Decider` as it was after that too.
 

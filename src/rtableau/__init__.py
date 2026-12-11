@@ -26,6 +26,7 @@ REPL that the project builds in it, through `lean-interact`, with the project's 
 imported; after that every request is fast.
 """
 
+import ast
 import json
 import re
 import subprocess
@@ -44,21 +45,6 @@ def _math(tex):
         space = " " if re.search(r"\\[A-Za-z]+$", m[1]) and re.match(r"[A-Za-z]", tex[m.end():]) else ""
         return m[1] + space
     return re.sub(r"\\ensuremath\{((?:[^{}]|\{[^{}]*\})*)\}", bare, tex)
-
-
-def _unquoted(literal):
-    """The string that `literal` is of, a string literal as Lean quotes one: with `\\n`, `\\t`
-    and `\\xhh` for those characters, and a backslash before a quotation mark or a backslash.
-    A tableau has a great many of these, so it is taken apart at its backslashes, and what is
-    between has the others put in a pass each, which is several times as fast as a function
-    called for each one: no two characters there are a backslash each, so a backslash there
-    starts a character that isn't one."""
-    def between(part):
-        part = part.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
-        if "\\" in part:
-            part = re.sub(r"\\(x[0-9a-f]{2}|.)", lambda m: chr(int(m[1][1:], 16)) if len(m[1]) == 3 else m[1], part)
-        return part
-    return "\\".join(between(part) for part in literal[1:-1].split("\\\\"))
 
 
 #: What the decider fails with when a tableau's time is up: its `Tableau.outOfTime`.
@@ -160,21 +146,21 @@ class Decider(LeanServer):
     def _printed(self, command, spare=0):
         """What `command` prints, where it prints a string literal that Lean has quoted, which
         is on one line: the REPL takes time that is quadratic in the lines of what is printed,
-        minutes for a tableau of 100,000. `spare` is as for `_eval`."""
-        return _unquoted(self._eval(command, spare))
+        minutes for a tableau of 100,000. A string literal of Lean's, as it quotes one, is one
+        of Python's. Nothing is printed where there is nothing to print. `spare` is as for
+        `_eval`."""
+        literal = self._eval(command, spare)
+        return ast.literal_eval(literal) if literal else ""
 
     def _ms(self):
         """The timeout as Lean is given it: in milliseconds, and 0 for none."""
         return 0 if self._timeout is None else max(1, round(1000 * self._timeout))
 
     def _decide(self, sentence, show):
-        """What the Lean function `Tableau.Quoted.show` makes of the tableau for `sentence`,
-        which Lean builds for it. Lean is given the timeout, in milliseconds, to stop at by
-        itself, and 0 for none, and a second to spare before it is killed. What it is to make
-        of the tableau is a name, and the timeout a number after it: Lean takes longer to read
-        a request than to build a small tableau, and more than twice as long if a function is
-        written out in it."""
-        return self._printed(f"Tableau.decide {json.dumps(sentence, ensure_ascii=False)} Tableau.Quoted.{show} {self._ms()}", SPARE)
+        """What the Lean function `show` makes of the tableau for `sentence`, which Lean builds
+        for it. Lean is given the timeout, in milliseconds, to stop at by itself, and 0 for
+        none, and a second to spare before it is killed."""
+        return self._printed(f"Tableau.decide {json.dumps(sentence, ensure_ascii=False)} (Tableau.quote ∘ {show}) (ms := {self._ms()})", SPARE).strip()
 
     def _latex(self, letters):
         """The sentence letters `letters`, with their Greek letters and other such characters
@@ -185,13 +171,21 @@ class Decider(LeanServer):
         put after the command, if a letter comes after it, so that `φx` is `\\varphi x`."""
         return [_math(unicode_to_latex(a, non_ascii_only=True)) for a in letters]
 
+    def _formatted(self, printed):
+        """The LaTeX that `printed` is of: sentence letters, with a space between them, and
+        after that line a format string with a field for each, as Lean prints LaTeX. The
+        letters are put in as `_latex` has them. Where there are no letters the REPL may
+        leave out the empty line they are on, and then there is one line, the format
+        string."""
+        letters, line, tex = printed.partition("\n")
+        if not line:
+            letters, tex = "", letters
+        return tex.format(*self._latex(letters.split(" ")))
+
     def _tex(self, sentence, show):
-        """The LaTeX that the Lean function `Tableau.Quoted.show` makes of the tableau for
-        `sentence`, in a LaTeX style, with its sentence letters as `_latex` has them. Lean
-        gives the letters with it, on a line before it, so that they are not another
-        request."""
-        letters, _, tex = self._decide(sentence, show).partition("\n")
-        return tex.strip().format(*self._latex(letters.split(" ")))
+        """The LaTeX that the Lean function `show` makes of the tableau for `sentence`, in a
+        LaTeX style."""
+        return self._formatted(self._printed(f"Tableau.decide {json.dumps(sentence, ensure_ascii=False)} (Tableau.quote ∘ (·.format {show})) (ms := {self._ms()})", SPARE)).strip()
 
     def closed(self, sentence):
         """Whether the tableau for `sentence` closes: the sentence is a theorem of R⁻, and of
@@ -232,23 +226,18 @@ class Decider(LeanServer):
 
     def tex(self, sentence):
         """The tableau for `sentence` as a `prooftree` of the LaTeX package `prooftrees`."""
-        return self._tex(sentence, "tex")
+        return self._tex(sentence, "(fun t s => t.tex s)")
 
     def sentence_tex(self, sentence):
         """`sentence` in LaTeX, for math mode. No tableau is built for it."""
-        letters, line, tex = self._eval(f"Tableau.sentenceFormat {json.dumps(sentence, ensure_ascii=False)}").partition("\n")
-        if not line:
-            # a sentence with no letters: the REPL gives what is printed without the empty
-            # line it starts with
-            letters, tex = "", letters
-        return tex.format(*self._latex(letters.split(" ")))
+        return self._formatted(self._eval(f"Tableau.sentenceTex {json.dumps(sentence, ensure_ascii=False)}"))
 
     def models_tex(self, sentence):
         """The models that the open branches of the tableau for `sentence` describe, each as a
         tree of the LaTeX package `forest`, as `model_tex` gives it: a list, the branches from
         left to right, with one model for branches that describe the same, and empty if the
         tableau closes. They are the models of `models_lean`, in that order."""
-        printed = self._tex(sentence, "modelsTex")
+        printed = self._tex(sentence, '(fun t s => "\\n".intercalate (t.modelsTex s))')
         return [model.strip() for model in printed.split("\n\n") if model.strip()]
 
     def models_lean(self, sentence):
@@ -256,7 +245,7 @@ class Decider(LeanServer):
         Lean term, a model as `satisfied` and `model_tex` take one: a list, the branches from
         left to right, with one model for branches that describe the same, and empty if the
         tableau closes. Each is a countermodel: `sentence` is not `satisfied` by it."""
-        printed = self._decide(sentence, "modelsLean").strip()
+        printed = self._decide(sentence, '(fun t => "\\n\\n".intercalate t.modelsLean)')
         return printed.split("\n\n") if printed else []
 
     def satisfied(self, sentence, model):
@@ -310,7 +299,7 @@ class Decider(LeanServer):
         frame, or if it has something for a letter that isn't a sentence or something in an
         order that isn't a boxed formula, and `TimeoutError` if the search takes longer than
         the timeout."""
-        found = self._printed(f"Tableau.modelOn {json.dumps(sentence, ensure_ascii=False)} ({frame}) Tableau.Model.Quoted.lean {self._ms()}", SPARE)
+        found = self._printed(f"Tableau.modelOn {json.dumps(sentence, ensure_ascii=False)} ({frame}) (Tableau.quote ∘ Tableau.Model.lean) (ms := {self._ms()})", SPARE)
         return found or None
 
     def model_tex(self, model):
@@ -325,11 +314,10 @@ class Decider(LeanServer):
         on there, and spelled out below the worlds. Only what first holds at a world is in its
         order, whatever the model has written there, since nothing else is ordered there.
         Raises `ValueError` as `satisfied` does."""
-        letters, _, tex = self._printed(f"Tableau.model ({model}) Tableau.Model.Quoted.format").partition("\n")
-        return tex.format(*self._latex(letters.split(" "))).strip()
+        return self._formatted(self._printed(f"Tableau.model ({model}) (Tableau.quote ∘ Tableau.Model.format)")).strip()
 
     def lean(self, sentence):
         """The tableau for `sentence` as a Lean file, which defines it as `t` and says, above
         it, what it shows: a record of the tableau, for a reader or for Lean. Lean is much
         slower to read it than to build the tableau, so nothing here does."""
-        return self._decide(sentence, "lean").strip()
+        return self._decide(sentence, "Tableau.lean")

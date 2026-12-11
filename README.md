@@ -19,6 +19,9 @@ with Decider("/path/to/decide-provability") as d:
     d.model_on("¬(□p → p)", "{}")      # '{}': a model of the sentence on a frame, here of one world
 ```
 
+A box can be that of one of several systems, `□₁A` and `□₂A`, with nothing assumed of how the
+systems stand to each other: see [Several systems](#several-systems).
+
 A tableau is spoken of by its sentence. Nothing is kept of it: Lean builds it for each thing
 that is asked of it, in well under a tenth of a millisecond for a sentence like these, with
 the asking. `closed` has it built only as far as its first open branch, which is as far as it
@@ -188,17 +191,81 @@ tableau is too large can still be settled: a non-theorem by a model written by h
 `satisfied` checks with no tableau, and a theorem `A → B` by a lemma `L`, from the tableaux of
 `A → L` and `A ∧ L → B`.
 
+## Several systems
+
+Subscript digits straight after a box are the number of the system whose provability it is:
+`□₁A` says that system 1 proves `A`, and `□₂A` that system 2 does. `◇` and `⊡` take them too,
+and `□`, with none, is the box of a system of its own. They are the proof systems of the agents
+of Critch's *Modal Fixpoint Cooperation without Löb's Theorem*, numbered. Each box is a box of
+GL, and what one system proves, every system proves that it proves, `□₁A → □₂□₁A`; nothing
+else is assumed of them, which is the logic CS of Carlson and Smoryński, as
+[the decider's README](https://github.com/transhumanist-atom-understander/decide-provability#several-systems)
+sets out.
+
+```python
+    d.closed("□₁p → □₂□₁p")           # True: system 2 proves that system 1 proves p
+    d.closed("□₁p → □₂p")             # False: but it need not prove p
+    d.closed("□₁(□₂p → p) → □₁p")     # False: Löb's theorem is of one system
+    d.models_lean("□₁p → □₁□₂p")      # one model: a world of system 1, and one of system 2 below
+```
+
+    { sees := [
+      { system := 1, letters := ["p"], sees := [
+        { system := 2 } ] } ] }
+
+A world of a model is of a system, its `system`, which is 0 if it is left out, the system of
+`□`: the worlds above see it for that system, so `□₁A` holds at a world if `A` holds at each
+world below it that has `system := 1`. `satisfied` and `model_on` take such models and frames,
+and `model_tex` writes the number of a world's system by the arrow to it.
+
+A comparison is of two boxed formulas of whatever systems: `□₁A ≺ □₂B` says that system 1 has a
+proof of `A` before system 2 has one of `B`. A comparison written with a system is of two
+boxes of that system, written with it or with none, so `□p ≺₁ □q` is `□₁p ≺ □₁q`; the decider
+writes it the second way.
+
+```python
+    d.closed("□₁p ∧ ¬□₂q → □₃(□₁p ≺ □₂q)")   # True: true before false, and provably, in any system
+    d.closed("□₁p ∧ □₂p → □₁p ≼ □₂p")        # False: nothing says whose proof comes first
+```
+
+Critch's theorem is that agents who each cooperate if their own system proves that everyone
+cooperates if every system proves that everyone does, all cooperate:
+
+```python
+    everyone = "A ∧ B ∧ C"
+    trusted = f"(□₁({everyone}) ∧ □₂({everyone}) ∧ □₃({everyone}) → {everyone})"
+    agents = [f"□₁{trusted} → A", f"□₂{trusted} → B", f"□₃{trusted} → C"]
+    d.follows(agents, everyone)        # True
+    d.follows(agents[:2], "A ∧ B")     # False: two of them, with nothing known of the third
+```
+
+`follows` has premises true and provable, and where the premises and the conclusion have boxes
+of several systems, provable in each of those. That is what the theorem needs: with the
+agents true, and provable in systems 1 and 2 only, the tableau doesn't close.
+
 ## Chains of lemmas
 
 A theorem whose tableau is too large is proved by lemmas, each with a tableau that is not.
 `follows` takes premises and a conclusion, and says whether the tableau closes for the
 conditional from the premises to the conclusion, with the conjunction of the premises boxdotted:
-they are taken to be true and provable, as the definitions of programs are, and theorems.
+they are taken to be true and provable, as the definitions of programs are, and theorems. With
+boxes of [several systems](#several-systems) in the premises or the conclusion, the conjunction
+is boxed for each of them, in place of the boxdot: provable in each.
 
 ```python
     d.follows(["p", "p → q"], "q")    # True
     d.follows(["p"], "□p")            # True: the premises are provable
     d.follows([], "□(□p → p) → □p")   # True: with no premises, a theorem
+```
+
+`argument` gives that conditional, the sentence that `follows` decides, for what else is to be
+asked of it: where a conclusion doesn't follow, the models in which the premises are true and
+provable and it fails, or one of those on a frame.
+
+```python
+    d.argument(["p"], "q")                                # '(p ∧ □p) → q'
+    d.models_lean(d.argument(["p"], "q"))                 # ['{ letters := ["p"] }']
+    d.model_on(f"¬({d.argument(['p'], 'q')})", "{ sees := [{}] }")   # p at both worlds, q at neither
 ```
 
 A chain of lemmas is a list of pairs, each the premises and the conclusion of a lemma, as
@@ -247,6 +314,10 @@ that each closes or doesn't, so a sentence is added with its verdict.
 `tests/test_witness.py` does the same for sentences with comparisons, theorems of R⁻ and
 non-theorems. It also has Lean read the Lean files of some tableaux.
 
+`tests/test_systems.py` does the same for boxes of several systems, with and without
+comparisons, and is about how systems are written, the models of their open tableaux, what
+holds in a model with worlds of several systems, and Critch's theorem.
+
 `tests/test_chains.py` is about `follows`, `proved` and `flaw`: a chain that proves its
 conclusion, and for each way a chain can fail, one that does, which has a flaw.
 
@@ -259,5 +330,5 @@ non-theorem on each of its countermodels, as a frame with letters and orders giv
 be found, and of each theorem on a few frames, where there must be none.
 
 `tests/test_models.py` is about models. It has the decider check each model that an open
-tableau describes, for the non-theorems of both lists: the sentence must fail in it. And it
-checks that the theorems of both lists have none.
+tableau describes, for the non-theorems of the three lists: the sentence must fail in it. And
+it checks that the theorems of the three lists have none.

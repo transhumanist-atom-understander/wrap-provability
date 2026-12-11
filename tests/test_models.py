@@ -9,10 +9,11 @@ sentence fails there. A theorem has none, by `test_sound`.
 import pytest
 
 import test_gl
+import test_systems
 import test_witness
 
-THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS
-NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS
+THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS + test_systems.THEOREMS
+NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS + test_systems.NON_THEOREMS
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)

@@ -12,7 +12,9 @@ import pytest
 from test_models import NON_THEOREMS, THEOREMS
 
 FRAMES = ["{}", "{ sees := [{}] }", "{ sees := [{}, {}] }", "{ sees := [{ sees := [{}] }, {}] }",
-          "{ sees := [{ sees := [{ sees := [{}] }] }] }"]
+          "{ sees := [{ sees := [{ sees := [{}] }] }] }",
+          "{ sees := [{ system := 1 }, { system := 2 }] }",
+          "{ sees := [{ system := 1, sees := [{ system := 2 }] }, { system := 2, sees := [{ system := 1 }, {}] }] }"]
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)

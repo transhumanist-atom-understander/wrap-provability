@@ -16,6 +16,12 @@ The sentences are those of Guaspari and Solovay's R⁻: GL's, with the witness c
 its sentence is a theorem of R⁻ and doesn't if it is not; for a sentence of GL the tableau is
 GL's.
 
+Subscript digits straight after a box are the number of the system whose provability it is,
+`□₁A` and `□₂A`, with `□` the box of a system of its own, and nothing is assumed of how the
+systems stand to each other: each is a box of GL, and `□₁A → □₂□₁A`. A comparison is of two
+boxed formulas of whatever systems, and one written with a system, `□A ≺₁ □B`, of two of that
+system.
+
 A model is a Lean term, of the decider's type `Tableau.Model`, and every such term is a model
 of R⁻: so a sentence that is not `satisfied` by one is not a theorem, whether the model is one
 that a tableau gave or one written by hand, and that check needs no tableau.
@@ -45,15 +51,6 @@ def _math(tex):
     return re.sub(r"\\ensuremath\{((?:[^{}]|\{[^{}]*\})*)\}", bare, tex)
 
 
-def _argument(premises, conclusion):
-    """The conditional from the conjunction of `premises`, boxdotted, to `conclusion`, or
-    `conclusion` if there are none."""
-    if not premises:
-        return conclusion
-    conjunction = " ∧ ".join(f"({premise})" for premise in premises)
-    return f"⊡({conjunction}) → ({conclusion})"
-
-
 class LeanError(Exception):
     """The decider could not be built, or stopped without an answer."""
 
@@ -66,8 +63,10 @@ class Decider:
     A tableau is spoken of by its sentence, and nothing is kept of it: Lean builds it for each
     thing that is asked of it. A sentence letter is any run of characters other than
     whitespace, parentheses and the connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`,
-    which compare boxed formulas, then `∧`, `∨`, `→`, `↔`, each associating to the right. Each
-    method raises `ValueError` if its sentence doesn't parse.
+    which compare boxed formulas, then `∧`, `∨`, `→`, `↔`, each associating to the right.
+    Subscript digits straight after `□`, `◇` or `⊡` are the number of its system, and those
+    straight after `≺` or `≼` the system of the two boxes it compares. Each method raises
+    `ValueError` if its sentence doesn't parse.
 
     `timeout` is how many seconds Lean is given for each thing that is asked of it, by default
     one, and with `None` it is given as long as it takes. A tableau can be very large, so a
@@ -161,12 +160,22 @@ class Decider:
         GL if it has no comparison, if it does, and not a theorem if it doesn't."""
         return self._ask("closed", sentence=sentence)
 
+    def argument(self, premises, conclusion):
+        """The sentence that says `conclusion` follows from the sentences `premises`, which
+        are taken to be true and provable: the conditional to it from their conjunction and
+        the box of that, so `(p ∧ □p) → q` from `p` to `q`. Where the premises and the
+        conclusion have boxes of several systems, the conjunction is boxed for each of them:
+        the premises are provable in each. With no premises, it is `conclusion`. It is the
+        sentence that `follows` decides, for what else is to be asked of it: the models of
+        its open branches, or a model of its negation on a frame."""
+        return self._ask("argument", premises=list(premises), sentence=conclusion)
+
     def follows(self, premises, conclusion):
         """Whether `conclusion` follows from the sentences `premises`: the tableau closes for
-        the conditional from their conjunction, boxdotted, to the conclusion, so the premises
-        are taken to be true and provable. With no premises, whether `conclusion` is a
-        theorem."""
-        return self.closed(_argument(premises, conclusion))
+        their `argument`, so the premises are taken to be true and provable, in each system
+        that they and the conclusion have boxes of. With no premises, whether `conclusion`
+        is a theorem."""
+        return self.closed(self.argument(premises, conclusion))
 
     def flaw(self, premises, conclusion, lemmas):
         """What is wrong with a chain of lemmas from `premises` to `conclusion`, or `None` if
@@ -228,7 +237,10 @@ class Decider:
         world where no letter holds, with none below. The tree is read as the transitive order
         it generates: a boxed formula holds at a world if its formula holds at every world
         below, and `□A ≺ □B` if `□A` holds there and `□B` doesn't, or was witnessed after it,
-        on the way down or in the order of the world where both first held.
+        on the way down or in the order of the world where both first held. A world with
+        `system := 1` is one that the worlds above see for system 1: `□₁A` holds at a world
+        if `A` holds at every world below it that is of system 1, and `□A` is about those
+        with no `system`.
 
         Every such term is a model of R⁻, so a sentence that is not satisfied by one is not a
         theorem of R⁻, and no tableau is built to see it. Raises `ValueError` if the sentence

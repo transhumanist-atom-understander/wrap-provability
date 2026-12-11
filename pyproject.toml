@@ -16,7 +16,6 @@ module-name = "rtableau"
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.100",
     "pytest>=9.2.0",
 ]
 

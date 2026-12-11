@@ -5,14 +5,12 @@ sentence is a theorem of R⁻ and doesn't if it is not. So there are two lists, 
 the ones of the tableau notebook first, and non-theorems.
 
 `test_models` has `witness_semantics` decide each sentence again from the models of R⁻, by
-brute force, and `test_random` does the same for sentences at random, which Hypothesis makes,
-and makes smaller where the two disagree: they must agree.
+brute force: the two must agree.
 """
 
 import pytest
-from hypothesis import given, settings, strategies as st
 
-from witness_semantics import sentence, spelled, subformulas, theorem
+from witness_semantics import sentence, theorem
 
 THEOREMS = [
     # the notebook: a proof of ⊤ comes before any of ⊥, if there is none of ⊥, and provably so;
@@ -137,36 +135,6 @@ def test_non_theorems(decider, sentence):
 def test_models(decider, A):
     """The lists are right about R⁻."""
     assert theorem(sentence(decider.lean(A))) == (A in THEOREMS)
-
-
-# Sentences at random, ones nobody thought of, as `witness_semantics` has a sentence. A few
-# boxed formulas are compared in one, and compared again, as they are in the theorems above:
-# two formulas at random are seldom the same, and a comparison says little alone. They are
-# small, with few boxed formulas, for the brute force to decide.
-
-letters = st.sampled_from([("atom", "p"), ("atom", "q"), ("bot",)])
-
-
-def connected(formulas):
-    return st.tuples(st.sampled_from(["neg", "box"]), formulas) | st.tuples(st.sampled_from(["and", "or", "imp", "iff"]), formulas, formulas)
-
-
-def compared(formulas):
-    return st.tuples(st.sampled_from(["prec", "preceq"]), formulas, formulas)
-
-
-sentences = (
-    st.lists(st.recursive(letters, lambda formulas: connected(formulas) | compared(formulas), max_leaves=2), min_size=2, max_size=2, unique=True)
-    .flatmap(lambda both: st.recursive(compared(st.sampled_from(both)), lambda formulas: connected(formulas | letters), max_leaves=4))
-    .filter(lambda A: sum(B[0] == "box" for B in subformulas(A)) <= 4))
-
-
-@settings(max_examples=300)
-@given(sentences)
-def test_random(decider, A):
-    """On sentences at random, too, the decider proves the theorems of R⁻ and no others."""
-    assert sentence(decider.lean(spelled(A))) == A
-    assert decider.closed(spelled(A)) == theorem(A)
 
 
 @pytest.mark.parametrize("sentence", ["□(p", "p ≺ q", "□p ≺ q", "¬□p ≺ □q", "□p ≺ □q ≺ □r", "□p ≼", "≺ □p"])

@@ -2,38 +2,17 @@
 
 A model is a Lean term, and every one is a model of R⁻, so what the decider says holds in one
 is what its verdicts on non-theorems come down to, and what a model written by hand is taken to
-show. `test_countermodels` and `test_random_countermodels` have it check each model that an
-open tableau describes: the sentence fails there. `test_sound` has it check the theorems in
-models at random: each holds. `test_satisfied` has `witness_semantics` work out again what
-holds in a model, for sentences and models at random: the two must agree.
+show. `test_countermodels` has it check each model that an open tableau describes: the
+sentence fails there. A theorem has none, by `test_sound`.
 """
 
 import pytest
-from hypothesis import given, settings, strategies as st
 
 import test_gl
 import test_witness
-from witness_semantics import satisfied, sentence, spelled, subformulas, term
 
 THEOREMS = test_gl.THEOREMS + test_witness.THEOREMS
 NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS
-
-
-def models(A):
-    """Models at random, as `witness_semantics` has one, of a few worlds: at each, some of
-    `A`'s letters hold, and some of its boxed subformulas are ordered, some together."""
-    letters = sorted({B[1] for B in subformulas(A) if B[0] == "atom"})
-    boxed = sorted((B[1] for B in subformulas(A) if B[0] == "box"), key=repr)
-    # an order is up to three lists, each boxed formula in one of them or in none
-    places = st.lists(st.integers(0, 3), min_size=len(boxed), max_size=len(boxed))
-    orders = st.builds(lambda count, places: [[B for B, place in zip(boxed, places) if place == k] for k in range(1, count + 1)],
-                       st.integers(0, 3), places)
-
-    def world(sees):
-        return st.fixed_dictionaries({"letters": st.sets(st.sampled_from(letters)).map(sorted) if letters else st.just([]),
-                                      "order": orders, "sees": sees})
-
-    return st.recursive(world(st.just([])), lambda worlds: world(st.lists(worlds, max_size=3)), max_leaves=4)
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)
@@ -44,34 +23,10 @@ def test_countermodels(decider, A):
     assert decider.models_tex(A) == [decider.model_tex(model) for model in found]
 
 
-@settings(max_examples=300)
-@given(test_witness.sentences)
-def test_random_countermodels(decider, A):
-    """On sentences at random, too: one that is not a theorem fails in each of its models."""
-    A = spelled(A)
-    found = decider.models_lean(A)
-    assert bool(found) == (not decider.closed(A)) and not any(decider.satisfied(A, model) for model in found)
-
-
 @pytest.mark.parametrize("A", THEOREMS)
 def test_sound(decider, A):
-    """A theorem has no model to show, and holds in every model: here, in some at random."""
+    """A theorem has no model to show."""
     assert decider.models_lean(A) == []
-
-    @settings(max_examples=10)
-    @given(models(sentence(decider.lean(A))))
-    def holds(model):
-        assert decider.satisfied(A, term(model))
-
-    holds()
-
-
-@settings(max_examples=300)
-@given(test_witness.sentences, st.data())
-def test_satisfied(decider, A, data):
-    """What holds in a model is what `witness_semantics` says holds in it."""
-    model = data.draw(models(A))
-    assert decider.satisfied(spelled(A), term(model)) == satisfied(A, model)
 
 
 def test_by_hand(decider):

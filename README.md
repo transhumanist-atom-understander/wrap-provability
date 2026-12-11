@@ -246,12 +246,8 @@ that each closes or doesn't, so a sentence is added with its verdict.
 
 `tests/test_witness.py` does the same for sentences with comparisons, theorems of R⁻ and
 non-theorems, and checks the tableaux with `tests/witness_semantics.py`, which decides each of
-its sentences again from Guaspari and Solovay's models of R⁻, by brute force, and sentences at
-random too: the two must agree. That search is exponential, so it is for small sentences. The
-sentences and models at random, here and in the tests below, are Hypothesis's: they are others
-each time the tests are run, and where a test fails on one, it is made as small as it can be
-and still fail, and tried first the next time. It
-also has Lean read the Lean files of some tableaux and print them again, which must give the
+its sentences again from Guaspari and Solovay's models of R⁻, by brute force: the two must agree. That search is exponential, so it is for small
+sentences. It also has Lean read the Lean files of some tableaux and print them again, which must give the
 file: nothing else reads one.
 
 `tests/test_chains.py` is about `follows`, `proved` and `flaw`: a chain that proves its
@@ -264,13 +260,8 @@ closes is known all the same, at its first open branch.
 
 `tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
 non-theorem on each of its countermodels, as a frame with letters and orders given, which must
-be found, and of each theorem
-on frames at random, where there must be none; and for sentences and models at random, it
-checks that the model found on a model's frame is one, and that one is found where the model
-at random is one, as `tests/witness_semantics.py` has it.
+be found, and of each theorem on a few frames, where there must be none.
 
 `tests/test_models.py` is about models. It has the decider check each model that an open
-tableau describes, for the non-theorems of both lists and for sentences at random: the sentence
-must fail in it. It has it check the theorems of both lists in models at random, where each
-must hold. And it has `tests/witness_semantics.py` work out again what holds in a model,
-straight from what that means, for sentences and models at random: the two must agree.
+tableau describes, for the non-theorems of both lists: the sentence must fail in it. And it
+checks that the theorems of both lists have none.

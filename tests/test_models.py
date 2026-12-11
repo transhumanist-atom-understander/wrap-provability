@@ -22,10 +22,12 @@ NON_THEOREMS = test_gl.NON_THEOREMS + test_witness.NON_THEOREMS
 
 def models(seed, count, A):
     """`count` models at random, as `witness_semantics` has one, of up to six worlds: at each,
-    some of `A`'s letters hold, and some of its boxed subformulas are ordered, some together."""
+    some of `A`'s letters hold, and some of its boxed subformulas are ordered, some together,
+    and each is of one of the systems of `A`'s boxes."""
     rng = random.Random(seed)
     letters = sorted({B[1] for B in subformulas(A) if B[0] == "atom"})
-    boxed = sorted((B[1] for B in subformulas(A) if B[0] == "box"), key=repr)
+    boxed = sorted((B[1:] for B in subformulas(A) if B[0] == "box"), key=repr)
+    systems = sorted({a for a, _ in boxed}) or [0]
 
     def world(room):
         order = [[] for _ in range(rng.randint(0, 3))]
@@ -36,7 +38,9 @@ def models(seed, count, A):
         while room[0] and rng.random() < 0.6:
             room[0] -= 1
             sees.append(world(room))
-        return {"letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
+        if len(systems) == 1:  # as many numbers at random as there were before there were systems
+            return {"system": systems[0], "letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
+        return {"system": rng.choice(systems), "letters": [p for p in letters if rng.random() < 0.5], "order": order, "sees": sees}
 
     return [world([5]) for _ in range(count)]
 

@@ -16,6 +16,12 @@ The sentences are those of Guaspari and Solovay's R⁻: GL's, with the witness c
 its sentence is a theorem of R⁻ and doesn't if it is not; for a sentence of GL the tableau is
 GL's.
 
+Subscript digits straight after a box are the number of the system whose provability it is,
+`□₁A` and `□₂A`, with `□` the box of a system of its own, and nothing is assumed of how the
+systems stand to each other: each is a box of GL, and `□₁A → □₂□₁A`. A comparison is of two
+boxed formulas of whatever systems, and one written with a system, `□A ≺₁ □B`, of two of that
+system.
+
 A model is a Lean term, of the decider's type `Tableau.Model`, and every such term is a model
 of R⁻: so a sentence that is not `satisfied` by one is not a theorem, whether the model is one
 that a tableau gave or one written by hand, and that check needs no tableau.
@@ -53,13 +59,17 @@ OUT_OF_TIME = "out of time"
 SPARE = 1
 
 
-def _argument(premises, conclusion):
+def _argument(premises, conclusion, systems=("",)):
     """The conditional from the conjunction of `premises`, boxdotted, to `conclusion`, or
-    `conclusion` if there are none."""
+    `conclusion` if there are none. `systems` are the systems that the boxes of the premises
+    and the conclusion are of, each as it is written after a box: where there are several, the
+    conjunction is boxed for each, so that it is true, and provable in each."""
     if not premises:
         return conclusion
     conjunction = " ∧ ".join(f"({premise})" for premise in premises)
-    return f"⊡({conjunction}) → ({conclusion})"
+    if len(systems) <= 1:
+        return f"⊡{''.join(systems)}({conjunction}) → ({conclusion})"
+    return f"({conjunction}) ∧ {' ∧ '.join(f'□{a}({conjunction})' for a in systems)} → ({conclusion})"
 
 
 class LeanError(Exception):
@@ -77,8 +87,10 @@ class Decider(LeanServer):
     thing that is asked of it, which takes a small part of the time the request does. A
     sentence letter is any run of characters other than whitespace, parentheses and the
     connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, which compare boxed formulas, then
-    `∧`, `∨`, `→`, `↔`, each associating to the right. Each method raises `ValueError` if its
-    sentence doesn't parse.
+    `∧`, `∨`, `→`, `↔`, each associating to the right. Subscript digits straight after `□`,
+    `◇` or `⊡` are the number of its system, and those straight after `≺` or `≼` the system
+    of the two boxes it compares. Each method raises `ValueError` if its sentence doesn't
+    parse.
 
     `timeout` is how many seconds Lean is given for each thing that is asked of it, by default
     one, and with `None` it is given as long as it takes. A tableau can be very large, so a
@@ -170,6 +182,13 @@ class Decider(LeanServer):
         """The sentence letters of `sentence`, as Lean gives them, in LaTeX."""
         return self._latex(self._eval(f"Tableau.letters {json.dumps(sentence, ensure_ascii=False)}").split(" "))
 
+    def _systems(self, sentence):
+        """The systems of the boxes of `sentence`, as Lean gives them, in the order of their
+        numbers: each as it is written after a box, in subscript digits, and `""` for the
+        system of the box written with none."""
+        numbers = self._eval(f"Tableau.systems {json.dumps(sentence, ensure_ascii=False)}").split()
+        return ["" if number == "0" else number.translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")) for number in numbers]
+
     def _tex(self, sentence, show):
         """The LaTeX that the Lean function `show` makes of the tableau for `sentence`, in a
         LaTeX style, with its sentence letters as `_letters` has them."""
@@ -183,9 +202,11 @@ class Decider(LeanServer):
     def follows(self, premises, conclusion):
         """Whether `conclusion` follows from the sentences `premises`: the tableau closes for
         the conditional from their conjunction, boxdotted, to the conclusion, so the premises
-        are taken to be true and provable. With no premises, whether `conclusion` is a
-        theorem."""
-        return self.closed(_argument(premises, conclusion))
+        are taken to be true and provable. Where the premises and the conclusion have boxes
+        of several systems, the conjunction is boxed for each of them instead: the premises
+        are provable in each. With no premises, whether `conclusion` is a theorem."""
+        systems = self._systems(" ∧ ".join(f"({sentence})" for sentence in [*premises, conclusion]))
+        return self.closed(_argument(premises, conclusion, systems))
 
     def flaw(self, premises, conclusion, lemmas):
         """What is wrong with a chain of lemmas from `premises` to `conclusion`, or `None` if
@@ -249,7 +270,10 @@ class Decider(LeanServer):
         world where no letter holds, with none below. The tree is read as the transitive order
         it generates: a boxed formula holds at a world if its formula holds at every world
         below, and `□A ≺ □B` if `□A` holds there and `□B` doesn't, or was witnessed after it,
-        on the way down or in the order of the world where both first held.
+        on the way down or in the order of the world where both first held. A world with
+        `system := 1` is one that the worlds above see for system 1: `□₁A` holds at a world
+        if `A` holds at every world below it that is of system 1, and `□A` is about those
+        with no `system`.
 
         Every such term is a model of R⁻, so a sentence that is not satisfied by one is not a
         theorem of R⁻, and no tableau is built to see it. Raises `ValueError` if the sentence

@@ -19,7 +19,7 @@ from witness_semantics import satisfied, sentence, term
 
 def frame(model):
     """The frame of a model as `witness_semantics` has one: its worlds, and nothing at them."""
-    return {"letters": [], "order": [], "sees": [frame(w) for w in model["sees"]]}
+    return {"system": model["system"], "letters": [], "order": [], "sees": [frame(w) for w in model["sees"]]}
 
 
 @pytest.mark.parametrize("A", NON_THEOREMS)

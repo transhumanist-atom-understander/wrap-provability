@@ -29,6 +29,14 @@ that a tableau gave or one written by hand, and that check needs no tableau.
 `decider` is the directory of a checkout of the Lean project `decide-provability`; there is no
 default, it must be given. A `Decider` builds the project, with `lake build`, and runs the
 executable that the project builds, which answers what it is asked, a line of JSON for each.
+
+What the tableau of a sentence of GL shows is verified by Lean, in the project
+`verify-provability`, with `ProvabilityLogic`:
+
+    with Decider(decider) as d:
+        Verifier(verifier).verify(d.lean("□(□p → p) → □p"))   # the file, with a proof Lean checked
+
+`verifier` is the directory of a checkout of that project, which a `Verifier` builds.
 """
 
 import json
@@ -52,7 +60,8 @@ def _math(tex):
 
 
 class LeanError(Exception):
-    """The decider could not be built, or stopped without an answer."""
+    """A Lean project could not be built, the decider stopped without an answer, or Lean
+    rejected the proof that a tableau shows what it says."""
 
 
 class Decider:
@@ -298,3 +307,40 @@ class Decider:
         it, what it shows: a record of the tableau, for a reader or for Lean. Lean is much
         slower to read it than to build the tableau, so nothing here does."""
         return self._ask("lean", sentence=sentence).strip()
+
+
+class Verifier:
+    """The verifier of `verify-provability`, at `project`, after `lake build` there: Lean,
+    checking a proof of what a tableau of GL shows, with `ProvabilityLogic`. It is for
+    sentences of GL as that has it, with no comparison and no box of a numbered system.
+
+    `timeout` is how many seconds Lean is given to check a tableau, by default a minute, and
+    with `None` it is given as long as it takes. Lean is run for each tableau, and takes a
+    couple of seconds to import Mathlib before it checks anything."""
+
+    def __init__(self, project, timeout=60):
+        self._project = project
+        self._timeout = timeout
+        try:
+            subprocess.run(["lake", "build"], cwd=project, check=True, capture_output=True)
+        except subprocess.CalledProcessError:
+            raise LeanError(f"`lake build` in {project} failed: run it there to see why") from None
+
+    def verify(self, tableau):
+        """The Lean file `tableau`, as `Decider.lean` gives it, with a proof of what it shows:
+        that its sentence is in `LogicGL` of `ProvabilityLogic` if the tableau closes, by the
+        derivation it is, and that it is not if a branch stays open, by the countermodel the
+        branch describes. Lean's kernel checks the proof; raises `LeanError`, with what Lean
+        said, if it doesn't pass, as it doesn't if the rules were misapplied or the sentence
+        is not one of GL, and `TimeoutError` if Lean takes longer than the timeout. The file
+        imports `GLVerify`, the verifier's library, so it checks on its own in that project,
+        with `lake env lean`."""
+        source = tableau.replace("import RTableau\n", "import GLVerify\n", 1) + "\n\ntheorem proof : t.verdict := t.verified\n"
+        try:
+            done = subprocess.run(["lake", "env", "lean", "--stdin"], cwd=self._project, input=source,
+                                  capture_output=True, encoding="utf-8", timeout=self._timeout)
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(f"Lean took more than {self._timeout} seconds, and was stopped") from None
+        if done.returncode != 0:
+            raise LeanError(done.stdout + done.stderr)
+        return source

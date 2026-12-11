@@ -1,12 +1,13 @@
 """The decider, found at `$DECIDE_PROVABILITY` and started once for the whole run; the tests are
-skipped if it isn't set."""
+skipped if it isn't set. The verifier is found at `$VERIFY_PROVABILITY`, and the tests that
+need it are skipped if that isn't set."""
 
 import os
 import subprocess
 
 import pytest
 
-from rtableau import Decider
+from rtableau import Decider, Verifier
 
 
 @pytest.fixture(scope="session")
@@ -15,6 +16,13 @@ def decider():
         pytest.skip("$DECIDE_PROVABILITY is not set to a checkout of the Lean project")
     with Decider(os.environ["DECIDE_PROVABILITY"]) as d:
         yield d
+
+
+@pytest.fixture(scope="session")
+def verifier():
+    if "VERIFY_PROVABILITY" not in os.environ:
+        pytest.skip("$VERIFY_PROVABILITY is not set to a checkout of the Lean project")
+    return Verifier(os.environ["VERIFY_PROVABILITY"])
 
 
 @pytest.fixture(scope="session")

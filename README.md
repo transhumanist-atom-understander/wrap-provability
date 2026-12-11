@@ -295,11 +295,45 @@ that are true and provable is true and provable. So Löb's theorem needs no rule
 conclusion `g` follows from the premise `□g → g`, and a chain that has shown `□g → g`, the
 conclusion from its own provability, ends with the lemma `(["□g → g"], "g")`.
 
+## Verifying
+
+What the tableau of a sentence of GL shows is verified by Lean, with
+[`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic), in the project
+[verify-provability](https://github.com/transhumanist-atom-understander/verify-provability):
+
+```python
+from rtableau import Decider, Verifier
+
+v = Verifier("/path/to/verify-provability")
+with Decider("/path/to/decide-provability") as d:
+    v.verify(d.lean("□(□p → p) → □p"))   # proved: it is in ProvabilityLogic's LogicGL
+    v.verify(d.lean("□p → p"))           # proved: it is not
+    v.verify(d.lean("□p ≺ □q → □p"))     # LeanError: not a sentence of GL
+```
+
+`verify` takes the Lean file of a tableau, as `lean` gives it, and has Lean read it with a
+proof of what it shows added: a closed tableau is turned into a derivation of its sentence in
+`ProvabilityLogic`'s labelled sequent calculus for GL, and an open branch into the finite
+countermodel it describes, and Lean's kernel checks that. It returns the file with the proof,
+which checks on its own in the verifier's project, and raises `LeanError`, with what Lean
+said, if the proof doesn't pass. It is for sentences of GL as `ProvabilityLogic` has it:
+nothing is verified of a sentence with a comparison, or with a box of a numbered system, and
+`verify` raises `LeanError` for one.
+
+Lean is run for each tableau, and takes a couple of seconds to import Mathlib before it checks
+anything. A `Verifier` has a timeout, a minute unless it is given another, and `verify` raises
+`TimeoutError` past it.
+
 ## Setup
 
 Check out the decider. It needs nothing but Lean, and the wrapper runs the executable that it
 builds, so nothing is fetched from Python. `lake` is run in the project's directory, so it
 must be on the path, as elan installs it.
+
+A `Verifier` needs a checkout of the verifier, built as
+[its README](https://github.com/transhumanist-atom-understander/verify-provability) says, with
+Mathlib's prebuilt artifacts fetched first: a `Verifier` runs `lake build` there, which without
+them builds Mathlib.
 
 ## Tests
 
@@ -307,6 +341,8 @@ The tests are the project's, not the wrapper's alone. They find the Lean project
 `$DECIDE_PROVABILITY`, and are skipped if it isn't set:
 
     $ DECIDE_PROVABILITY=/path/to/decide-provability uv run pytest
+
+The tests of the verifier find it at `$VERIFY_PROVABILITY`, and are skipped if that isn't set.
 
 `tests/test_gl.py` has the decider build tableaux for theorems and non-theorems of GL and checks
 that each closes or doesn't, so a sentence is added with its verdict.
@@ -332,3 +368,7 @@ be found, and of each theorem on a few frames, where there must be none.
 `tests/test_models.py` is about models. It has the decider check each model that an open
 tableau describes, for the non-theorems of the three lists: the sentence must fail in it. And
 it checks that the theorems of the three lists have none.
+
+`tests/test_verify.py` has the verifier check the tableaux of some theorems and non-theorems
+of GL, and checks that it rejects a tableau of another sentence, a branch closed on what it
+doesn't have, and a sentence that is not one of GL.

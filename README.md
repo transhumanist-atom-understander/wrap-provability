@@ -258,6 +258,16 @@ is boxed for each of them, in place of the boxdot: provable in each.
     d.follows([], "□(□p → p) → □p")   # True: with no premises, a theorem
 ```
 
+`argument` gives that conditional, the sentence that `follows` decides, for what else is to be
+asked of it: where a conclusion doesn't follow, the models in which the premises are true and
+provable and it fails, or one of those on a frame.
+
+```python
+    d.argument(["p"], "q")                                # '(p ∧ □p) → q'
+    d.models_lean(d.argument(["p"], "q"))                 # ['{ letters := ["p"] }']
+    d.model_on(f"¬({d.argument(['p'], 'q')})", "{ sees := [{}] }")   # p at both worlds, q at neither
+```
+
 A chain of lemmas is a list of pairs, each the premises and the conclusion of a lemma, as
 `follows` takes them. `proved` takes the premises of the whole, its conclusion, and the chain,
 and says whether the chain proves the one from the other: each lemma's premises are among

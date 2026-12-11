@@ -173,6 +173,19 @@ def test_critch(decider):
     assert not decider.follows(AGENTS[:2], "A ∧ B")
 
 
+def test_argument(decider):
+    """The sentence that `follows` decides is there to ask other things of: here, the model
+    in which two of Critch's agents don't cooperate, with nothing known of the third."""
+    argument = decider.argument(AGENTS[:2], "A ∧ B")
+    assert not decider.closed(argument)
+    assert all(not decider.satisfied(argument, model) for model in decider.models_lean(argument))
+    assert decider.argument([], "p") == "p"
+    assert decider.closed(f"({decider.argument(['p'], 'q')}) ↔ (⊡p → q)")
+    assert decider.closed(f"({decider.argument(['p', '□₁q'], '□₂r')}) ↔ ((p ∧ □₁q) ∧ □₁(p ∧ □₁q) ∧ □₂(p ∧ □₁q) → □₂r)")
+    with pytest.raises(ValueError):
+        decider.argument(["□(p"], "q")
+
+
 def test_follows(decider):
     """Premises are provable in each system that the premises or the conclusion speak of, and
     in the one system if there is one."""

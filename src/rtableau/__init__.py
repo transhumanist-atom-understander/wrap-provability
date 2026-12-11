@@ -51,22 +51,6 @@ def _math(tex):
     return re.sub(r"\\ensuremath\{((?:[^{}]|\{[^{}]*\})*)\}", bare, tex)
 
 
-_SUBSCRIPTS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
-
-
-def _argument(premises, conclusion, systems=(0,)):
-    """The conditional from the conjunction of `premises`, boxdotted, to `conclusion`, or
-    `conclusion` if there are none. `systems` are the numbers of the systems that the boxes of
-    the premises and the conclusion are of, 0 for the box that is written with none: where
-    there are several, the conjunction is boxed for each, so that it is true, and provable in
-    each."""
-    if not premises:
-        return conclusion
-    conjunction = " ∧ ".join(f"({premise})" for premise in premises)
-    boxes = ["□" + (str(a).translate(_SUBSCRIPTS) if a else "") for a in systems] or ["□"]
-    return f"({conjunction}) ∧ {' ∧ '.join(f'{box}({conjunction})' for box in boxes)} → ({conclusion})"
-
-
 class LeanError(Exception):
     """The decider could not be built, or stopped without an answer."""
 
@@ -176,16 +160,22 @@ class Decider:
         GL if it has no comparison, if it does, and not a theorem if it doesn't."""
         return self._ask("closed", sentence=sentence)
 
+    def argument(self, premises, conclusion):
+        """The sentence that says `conclusion` follows from the sentences `premises`, which
+        are taken to be true and provable: the conditional to it from their conjunction and
+        the box of that, so `(p ∧ □p) → q` from `p` to `q`. Where the premises and the
+        conclusion have boxes of several systems, the conjunction is boxed for each of them:
+        the premises are provable in each. With no premises, it is `conclusion`. It is the
+        sentence that `follows` decides, for what else is to be asked of it: the models of
+        its open branches, or a model of its negation on a frame."""
+        return self._ask("argument", premises=list(premises), sentence=conclusion)
+
     def follows(self, premises, conclusion):
         """Whether `conclusion` follows from the sentences `premises`: the tableau closes for
-        the conditional from their conjunction, boxdotted, to the conclusion, so the premises
-        are taken to be true and provable. Where the premises and the conclusion have boxes
-        of several systems, the conjunction is boxed for each of them instead: the premises
-        are provable in each. With no premises, whether `conclusion` is a theorem."""
-        if not premises:
-            return self.closed(conclusion)
-        systems = self._ask("systems", sentence=" ∧ ".join(f"({sentence})" for sentence in [*premises, conclusion]))
-        return self.closed(_argument(premises, conclusion, systems))
+        their `argument`, so the premises are taken to be true and provable, in each system
+        that they and the conclusion have boxes of. With no premises, whether `conclusion`
+        is a theorem."""
+        return self.closed(self.argument(premises, conclusion))
 
     def flaw(self, premises, conclusion, lemmas):
         """What is wrong with a chain of lemmas from `premises` to `conclusion`, or `None` if

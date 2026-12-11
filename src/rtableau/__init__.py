@@ -23,6 +23,15 @@ that a tableau gave or one written by hand, and that check needs no tableau.
 `decider` is the directory of a checkout of the Lean project `decide-provability`; there is no
 default, it must be given. A `Decider` builds the project, with `lake build`, and runs the
 executable that the project builds, which answers what it is asked, a line of JSON for each.
+
+What a tableau decides can be verified, by the Lean project `verify-provability`:
+
+    with Verifier(verifier) as v:
+        v.verified("⊡(Π ↔ □□Π ≺ □Π) → □Π")       # True: that it is a theorem of R⁻ is proved
+        v.verified("□p → p")                      # True: that it is not a theorem of GL is proved
+
+`verifier` is the directory of a checkout of that project, and a `Verifier` builds it and runs
+its executable, as a `Decider` does the decider's.
 """
 
 import json
@@ -55,10 +64,85 @@ def _argument(premises, conclusion):
 
 
 class LeanError(Exception):
-    """The decider could not be built, or stopped without an answer."""
+    """A Lean project could not be built, or its executable stopped without an answer."""
 
 
-class Decider:
+class _Lean:
+    """The executable `_program` of the Lean project at `project`, after `lake build` there:
+    run and spoken to until the `with` block ends, or `close` is called. It is asked one thing
+    at a time, on a line, and answers on a line. `timeout` is how many seconds it is given for
+    each, and with `None` it is given as long as it takes."""
+
+    _program = None
+
+    def __init__(self, project, timeout=1):
+        self._timeout = timeout
+        self._proc = None
+        try:
+            subprocess.run(["lake", "build"], cwd=project, check=True, capture_output=True)
+        except subprocess.CalledProcessError:
+            raise LeanError(f"`lake build` in {project} failed: run it there to see why") from None
+        self._executable = Path(project, ".lake", "build", "bin", self._program)
+        self._start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        self.close()
+
+    def __del__(self):
+        self.close()
+
+    def close(self):
+        """Stops Lean. Nothing can be asked after."""
+        if self._proc is not None:
+            self._proc.kill()
+            self._proc.wait()
+            for pipe in self._proc.stdin, self._proc.stdout:
+                pipe.close()
+            self._proc = None
+
+    def _start(self):
+        """Runs the executable, with a thread that reads what it answers: reading is what
+        can't be given a timeout, and taking from a queue can."""
+        self._proc = subprocess.Popen([self._executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        self._answers = queue.Queue()
+
+        def read(out, answers):
+            try:
+                for line in out:
+                    answers.put(line)
+            except ValueError:
+                pass   # closed under it, by `close`
+            answers.put("")   # it has stopped
+
+        threading.Thread(target=read, args=(self._proc.stdout, self._answers), daemon=True).start()
+
+    def _ask(self, ask, **of):
+        """What Lean answers when asked `ask` of what is in `of`: a `sentence`, a `model`, the
+        `latex` of letters. Raises `ValueError` with what it says is wrong with the sentence
+        or the model as written, and `TimeoutError` if it takes longer than the timeout: it is
+        killed then, and started again."""
+        self._proc.stdin.write(json.dumps({"ask": ask, **of}, ensure_ascii=False) + "\n")
+        self._proc.stdin.flush()
+        try:
+            answer = self._answers.get(timeout=self._timeout)
+        except queue.Empty:
+            answer = None
+        if not answer:
+            self.close()
+            self._start()
+            if answer is None:
+                raise TimeoutError(f"Lean took more than {self._timeout} seconds, and was stopped")
+            raise LeanError(f"the {self._program} stopped without an answer")
+        answer = json.loads(answer)
+        if "error" in answer:
+            raise ValueError(answer["error"])
+        return answer["ok"]
+
+
+class Decider(_Lean):
     """The decider of `decide-provability`, at `project`, after `lake build` there: the
     executable that the project builds, run and spoken to until the `with` block ends, or
     `close` is called. It is asked one thing at a time, on a line, and answers on a line.
@@ -76,71 +160,7 @@ class Decider:
     which takes a few hundredths of a second, and the `Decider` is as it was, for the next
     request."""
 
-    def __init__(self, project, timeout=1):
-        self._timeout = timeout
-        self._proc = None
-        try:
-            subprocess.run(["lake", "build"], cwd=project, check=True, capture_output=True)
-        except subprocess.CalledProcessError:
-            raise LeanError(f"`lake build` in {project} failed: run it there to see why") from None
-        self._decider = Path(project, ".lake", "build", "bin", "decider")
-        self._start()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exception):
-        self.close()
-
-    def __del__(self):
-        self.close()
-
-    def close(self):
-        """Stops the decider. Nothing can be asked after."""
-        if self._proc is not None:
-            self._proc.kill()
-            self._proc.wait()
-            for pipe in self._proc.stdin, self._proc.stdout:
-                pipe.close()
-            self._proc = None
-
-    def _start(self):
-        """Runs the decider, with a thread that reads what it answers: reading is what can't
-        be given a timeout, and taking from a queue can."""
-        self._proc = subprocess.Popen([self._decider], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
-        self._answers = queue.Queue()
-
-        def read(out, answers):
-            try:
-                for line in out:
-                    answers.put(line)
-            except ValueError:
-                pass   # closed under it, by `close`
-            answers.put("")   # it has stopped
-
-        threading.Thread(target=read, args=(self._proc.stdout, self._answers), daemon=True).start()
-
-    def _ask(self, ask, **of):
-        """What the decider answers when asked `ask` of what is in `of`: a `sentence`, a
-        `model`, the `latex` of letters. Raises `ValueError` with what it says is wrong with
-        the sentence or the model as written, and `TimeoutError` if it takes longer than the
-        timeout: it is killed then, and started again."""
-        self._proc.stdin.write(json.dumps({"ask": ask, **of}, ensure_ascii=False) + "\n")
-        self._proc.stdin.flush()
-        try:
-            answer = self._answers.get(timeout=self._timeout)
-        except queue.Empty:
-            answer = None
-        if not answer:
-            self.close()
-            self._start()
-            if answer is None:
-                raise TimeoutError(f"Lean took more than {self._timeout} seconds, and was stopped")
-            raise LeanError("the decider stopped without an answer")
-        answer = json.loads(answer)
-        if "error" in answer:
-            raise ValueError(answer["error"])
-        return answer["ok"]
+    _program = "decider"
 
     def _latex(self, letters):
         """What LaTeX has for each of the sentence letters `letters`, with their Greek letters
@@ -286,3 +306,31 @@ class Decider:
         it, what it shows: a record of the tableau, for a reader or for Lean. Lean is much
         slower to read it than to build the tableau, so nothing here does."""
         return self._ask("lean", sentence=sentence).strip()
+
+
+class Verifier(_Lean):
+    """The verifier of `verify-provability`, at `project`, after `lake build` there: the
+    executable that the project builds, run and spoken to until the `with` block ends, or
+    `close` is called, as a `Decider` is.
+
+    It has one thing to say of a sentence: whether what its tableau decides of it is proved.
+    It builds the tableau itself, as the decider does, and checks what it built, by a check
+    that is proved right in Lean: what passes it is as the tableau says.
+
+    `timeout` is how many seconds Lean is given for a sentence, by default one, and with `None`
+    it is given as long as it takes: two or three times as long as `Decider.closed` takes of
+    the same sentence. `verified` raises `TimeoutError` if Lean takes longer, and Lean is
+    killed then, and started again, as a `Decider`'s is."""
+
+    _program = "verifier"
+
+    def verified(self, sentence):
+        """Whether what the tableau for `sentence` decides is proved. If the tableau closes:
+        that `sentence` is a theorem of R⁻, and of GL if it has no comparison, by the tableau,
+        each line of which is checked to be there by a rule. If it doesn't: that `sentence` is
+        not a theorem, by the model that the first open branch describes, in which it is
+        checked to fail. So `True` says that `Decider.closed` is right about `sentence`,
+        whichever it says, and `False` that the check found that not shown: by a fault in the
+        decider, or in the check, and none is known. Raises `ValueError` if the sentence
+        doesn't parse, as a `Decider` does."""
+        return self._ask("verified", sentence=sentence)

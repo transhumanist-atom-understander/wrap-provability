@@ -4,6 +4,9 @@ A Python wrapper of
 [decide-provability](https://github.com/transhumanist-atom-understander/decide-provability):
 tableaux for sentences with witness comparisons, those of Guaspari and Solovay's R⁻, the logic
 of Rosser sentences, which is GL (Gödel–Löb provability logic) with `□A ≺ □B` and `□A ≼ □B`.
+And of
+[verify-provability](https://github.com/transhumanist-atom-understander/verify-provability),
+which says whether what a tableau decides of its sentence [is proved](#verifying).
 
 ```python
 from rtableau import Decider
@@ -228,18 +231,60 @@ that are true and provable is true and provable. So Löb's theorem needs no rule
 conclusion `g` follows from the premise `□g → g`, and a chain that has shown `□g → g`, the
 conclusion from its own provability, ends with the lemma `(["□g → g"], "g")`.
 
+## Verifying
+
+That a tableau closes, or doesn't, is what the decider says, and nothing is proved of the
+decider. The verifier is a second Lean project, with a second program, and a `Verifier` runs
+it as a `Decider` runs the decider's. It has one method, of a sentence:
+
+```python
+from rtableau import Verifier
+
+with Verifier("/path/to/verify-provability") as v:
+    v.verified("⊡(Π ↔ □□Π ≺ □Π) → □Π")   # True: that it is a theorem of R⁻ is proved
+    v.verified("□(□p → p) → □p")          # True: that it is a theorem of GL is proved
+    v.verified("□p → p")                  # True: that it is not a theorem of GL is proved
+```
+
+`verified` is true if what the tableau decides of the sentence is proved, whichever that is:
+so `closed` is right about a sentence that is `verified`. The verifier builds the tableau
+itself, with the decider's library, and checks what was built. If the tableau closes, that
+each of its lines is there by a rule, and each branch closed by what is on it; the sentence is
+then a theorem of R⁻, and of GL if it has no comparison. If it doesn't, that the sentence
+fails in the model that the first open branch describes; it is then not a theorem. That what
+passes the check is as the tableau says is itself a theorem, which Lean proves when the
+verifier is built, of GL as
+[`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic) defines it and
+of R⁻ as GL with Guaspari and Solovay's axioms for comparisons:
+[the verifier's README](https://github.com/transhumanist-atom-understander/verify-provability#what-is-verified)
+sets out what is proved, and what is trusted.
+
+`False` says that the check did not show it, which would be a fault in the decider, or in the
+check, and none is known: every sentence of the tests is verified. `verified` raises
+`ValueError` if the sentence doesn't parse, and a `Verifier` has a timeout, as a `Decider`
+has, a second unless it is given another: `verified` takes two or three times as long as
+`closed` takes of the same sentence, and raises `TimeoutError` if that is longer.
+
+What `follows` asks about is a sentence too: the conditional from the conjunction of the
+premises, boxdotted, to the conclusion, so that is the sentence to verify of a lemma.
+
 ## Setup
 
 Check out the decider. It needs nothing but Lean, and the wrapper runs the executable that it
 builds, so nothing is fetched from Python. `lake` is run in the project's directory, so it
 must be on the path, as elan installs it.
 
+The verifier is needed only for a `Verifier`. Check it out too, and run `lake exe cache get`
+in it, for Mathlib's prebuilt artifacts, before the first `lake build`, which is slow: it
+builds what the proof rests on. It fetches the decider for itself, at `main`.
+
 ## Tests
 
-The tests are the project's, not the wrapper's alone. They find the Lean project at
-`$DECIDE_PROVABILITY`, and are skipped if it isn't set:
+The tests are the project's, not the wrapper's alone. They find the Lean projects at
+`$DECIDE_PROVABILITY` and `$VERIFY_PROVABILITY`, and those of a project are skipped if its
+variable isn't set:
 
-    $ DECIDE_PROVABILITY=/path/to/decide-provability uv run pytest
+    $ DECIDE_PROVABILITY=/path/to/decide-provability VERIFY_PROVABILITY=/path/to/verify-provability uv run pytest
 
 `tests/test_gl.py` has the decider build tableaux for theorems and non-theorems of GL and checks
 that each closes or doesn't, so a sentence is added with its verdict.
@@ -265,3 +310,7 @@ be found, and of each theorem on a few frames, where there must be none.
 `tests/test_models.py` is about models. It has the decider check each model that an open
 tableau describes, for the non-theorems of both lists: the sentence must fail in it. And it
 checks that the theorems of both lists have none.
+
+`tests/test_verify.py` asks the verifier about every sentence of the two lists, theorems and
+non-theorems, and each must be verified; and gives a `Verifier` a second for a sentence that
+takes longer.

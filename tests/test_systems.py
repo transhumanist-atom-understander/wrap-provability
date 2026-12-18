@@ -145,7 +145,7 @@ def test_models(decider):
     [model] = decider.models_lean("□₁p → □₁□₂p")
     assert "system := 1" in model and "system := 2" in model
     assert decider.satisfied("□₁p ∧ ◇₁◇₂¬p", model)
-    assert decider.models_tex("□₁p → □₁□₂p") == [decider.model_tex(model)]
+    assert list(decider.models_tex("□₁p → □₁□₂p")) == [decider.model_tex(model)]
     assert decider.model_tex("{ sees := [{ system := 1 }] }") != decider.model_tex("{ sees := [{ system := 2 }] }")
     decider.tex("□₁p → □₁□₂p")
 

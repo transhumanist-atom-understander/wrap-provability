@@ -99,7 +99,7 @@ def test_k4(weaker):
         assert weaker["K4"].closed(sentence), sentence
     for sentence in K4_NON_THEOREMS:
         assert not weaker["K4"].closed(sentence), sentence
-        models = weaker["K4"].models_lean(sentence)
+        models = list(weaker["K4"].models_lean(sentence))
         assert models and all("back" in model for model in models), sentence
         for model in models:
             assert weaker["K4"].breaks(sentence, model).keys() == {"loeb"}
@@ -128,7 +128,7 @@ def test_the_models_of_a_weaker_logic(decider, weaker, name):
         try:
             if d.closed(sentence):
                 continue
-            models = d.models_lean(sentence)
+            models = list(d.models_lean(sentence))
         except TimeoutError:
             continue
         assert models, sentence
@@ -144,7 +144,7 @@ def test_countermodel(decider):
     assert decider.countermodel("□p → p") == "{}"
     assert decider.countermodel("□(□p → p) → □p") is None
     sentence = "□p ∧ □q → □(p ∧ q) ≼ □p"
-    assert decider.countermodel(sentence) == decider.models_lean(sentence)[0]
+    assert decider.countermodel(sentence) == next(decider.models_lean(sentence))
 
 
 def test_worlds_written_the_same_are_one(decider):

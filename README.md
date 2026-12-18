@@ -31,7 +31,10 @@ long before its tableau would be done.
 A tableau that doesn't close has open branches, and each describes a countermodel.
 `models_lean` gives them as a list, from the leftmost branch to the rightmost, with one model
 for branches that describe the same, and `models_tex` draws them, in that order. The list is
-empty if the tableau closes.
+empty if the tableau closes. `countermodel` gives the first of them alone, or `None`, and has
+no more of the tableau built than `closed` does: a tableau too large for its models to be
+listed gives one all the same. Worlds just below a world that are written the same are given
+as one.
 
 ```python
     for model in d.models_lean("□p ∧ □q → □(p ∧ q) ≼ □p"):   # Lean terms: here, one
@@ -243,6 +246,57 @@ cooperates if every system proves that everyone does, all cooperate:
 of several systems, provable in each of those. That is what the theorem needs: with the
 agents true, and provable in systems 1 and 2 only, the tableau doesn't close.
 
+## Rules
+
+A `Decider` has every rule on unless it is given one as `False`, and then it decides a weaker
+logic. What it proves is proved without that rule, and what its open branches describe is what
+the rule is there to exclude: so a theorem is seen to need a rule, and how.
+
+```python
+with Decider("/path/to/decide-provability", loeb=False) as k4:
+    k4.closed("□p → □□p")                   # True: transitivity is still on
+    k4.closed("□(□p → p) → □p")             # False: Löb's theorem needs Löb's rule
+    k4.countermodel("□(□p → p) → □p")       # '{ sees := [\n  { back := 1 } ] }': a world that sees itself
+    k4.breaks("□(□p → p) → □p", "{ sees := [{ back := 1 }] }")   # {'loeb': 'w₁ sees itself'}
+```
+
+| Argument | The rule | A model without it |
+|---|---|---|
+| `transitive` | axiom 4, `□A → □□A` | a world sees the worlds just below it and no others |
+| `loeb` | Löb's rule | a world can see itself, or a world above it: `back := 1`, `back := 2` |
+| `persistent` | a comparison that holds is provable | one can hold at a world and not at a world it sees |
+| `total` | of two boxed formulas, one of which holds, one is witnessed first, or both together | a comparison and its converse can both fail where its first formula holds |
+| `acyclic` | no boxed formulas are each witnessed before the other | comparisons at a world can go round in a circle |
+
+Without `loeb` the logic is K4, and without `transitive` as well, K. Without `transitive`
+alone it is no logic of models: Löb's axiom has transitivity follow, so the rules are GL's
+with one missing, and what they don't prove may be a theorem all the same.
+
+A model is read by the rules, so `satisfied`, `model_on` and `model_tex` take what a `Decider`
+with rules off gives. Unless `transitive` and the three rules for comparisons are all on, the
+comparisons that hold at a world are written among its `letters`, and an `order` says nothing:
+
+```python
+with Decider("/path/to/decide-provability", acyclic=False) as d:
+    d.countermodel("¬(□p ≺ □q ∧ □q ≺ □p)")             # '{ letters := ["□p ≺ □q", "□q ≺ □p"] }'
+    d.breaks("⊤", '{ letters := ["□p ≺ □q", "□q ≺ □p"] }')
+    # {'acyclic': 'at w₀, □p ≺ □q, □q ≺ □p go round in a circle'}
+```
+
+Such a model is a description: it has the comparisons that the branch has at each world, and
+one that the branch asks nothing of is not written, and fails. `satisfied` raises `ValueError`
+for a model that breaks a rule that is on, saying how, except that it doesn't look for `total`,
+which a description need not spell out. `breaks` takes a sentence and a model, and gives the
+rules that are off that the model breaks, each with what it has that the rule excludes. It
+looks at the comparisons of the sentence and those that are written, and counts as holding
+what the rules that are on have follow. A countermodel of a theorem, from a `Decider` with
+rules off, breaks one of them at least. `model_on` looks for comparisons only with the rules
+for them on, and for sentences without them under any rules, on a frame that can have `back`.
+
+`argument`, and so `follows`, `proved` and `flaw`, have premises provable. Without
+`transitive` that is not provably provable, so the premises are boxed as deep as the boxes of
+the sentences go: `(p ∧ (□p ∧ □□p)) → □□q` from `p` to `□□q`.
+
 ## Chains of lemmas
 
 A theorem whose tableau is too large is proved by lemmas, each with a tableau that is not.
@@ -328,6 +382,12 @@ stopped; and that whether the tableau closes is known all the same, at its first
 `tests/test_frames.py` is about `model_on`. It asks for a model of the negation of each
 non-theorem on each of its countermodels, as a frame with letters and orders given, which must
 be found, and of each theorem on a few frames, where there must be none.
+
+`tests/test_rules.py` is about the rules that can be turned off: theorems that need each, K4
+and its models with worlds that see themselves, comparisons that are written, and every
+sentence of the three lists asked of each weaker logic, which must prove no more, and whose
+models must be models as it reads them, breaking a rule that is off if the sentence is a
+theorem.
 
 `tests/test_models.py` is about models. It has the decider check each model that an open
 tableau describes, for the non-theorems of the three lists: the sentence must fail in it. And

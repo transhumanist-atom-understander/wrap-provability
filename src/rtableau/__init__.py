@@ -8,6 +8,7 @@
         d.models_lean("□p → p")                   # the same models as Lean terms
         d.lean("□p → p")                          # the tableau as a Lean file
 
+        d.countermodel("□p → p")                  # the first of them alone
         d.satisfied("□p → p", "{}")               # whether the sentence holds in a model: a Lean term
         d.model_tex("{}")                         # the model as a LaTeX tree
 
@@ -25,6 +26,10 @@ system.
 A model is a Lean term, of the decider's type `Tableau.Model`, and every such term is a model
 of R⁻: so a sentence that is not `satisfied` by one is not a theorem, whether the model is one
 that a tableau gave or one written by hand, and that check needs no tableau.
+
+A `Decider` can have rules off, `Decider(decider, loeb=False)`, and then decides a weaker
+logic, whose open branches describe what the rule excludes: `breaks` says which rules a model
+breaks.
 
 `decider` is the directory of a checkout of the Lean project `decide-provability`; there is no
 default, it must be given. A `Decider` builds the project, with `lake build`, and runs the
@@ -73,10 +78,32 @@ class Decider:
     method raises `TimeoutError` if Lean takes longer than that. Nothing stops Lean from
     outside but killing it, so that is what is done: the decider is killed, and started again,
     which takes a few hundredths of a second, and the `Decider` is as it was, for the next
-    request."""
+    request.
 
-    def __init__(self, project, timeout=1):
+    The rest are the rules, each on unless it is given as `False`, and a `Decider` with one off
+    decides a weaker logic: what its tableaux close for is proved without that rule, and what
+    their open branches describe is what the rule is there to exclude. `transitive` is axiom
+    4, `□A → □□A`: a world sees what the worlds it sees see. `loeb` is Löb's rule: no world
+    sees itself. The other three are of comparisons. `persistent`: one that holds is provable.
+    `total`: one that fails, with its first formula holding, has its converse hold, so of two
+    boxed formulas one of which holds, one is witnessed first, or both together. `acyclic`: no
+    two boxed formulas are each witnessed before the other, nor any more go round so.
+
+    A model is read by the rules too. Without `transitive` a world sees the worlds just below
+    it and no others. Without `loeb`, a world can have `back := 1`, and sees itself, or
+    `back := 2`, and sees the world just above it, and so on up. And unless `transitive` and
+    the three rules for comparisons are all on, the comparisons that hold at a world are
+    written among its `letters`, as in a sentence, and its `order` says nothing: what an open
+    branch gives is then a description, with the comparisons it has at each world and no
+    others. `breaks` says which of the rules that are off such a model breaks."""
+
+    RULES = ("transitive", "loeb", "persistent", "total", "acyclic")
+
+    def __init__(self, project, timeout=1, *, transitive=True, loeb=True, persistent=True, total=True,
+                 acyclic=True):
         self._timeout = timeout
+        rules = dict(transitive=transitive, loeb=loeb, persistent=persistent, total=total, acyclic=acyclic)
+        self.rules = {rule: bool(on) for rule, on in rules.items()}
         self._proc = None
         try:
             subprocess.run(["lake", "build"], cwd=project, check=True, capture_output=True)
@@ -99,6 +126,7 @@ class Decider:
         if self._proc is not None:
             self._proc.kill()
             self._proc.wait()
+            self._reader.join(timeout=1)   # it stops when the decider has: the pipe ends
             for pipe in self._proc.stdin, self._proc.stdout:
                 pipe.close()
             self._proc = None
@@ -117,14 +145,15 @@ class Decider:
                 pass   # closed under it, by `close`
             answers.put("")   # it has stopped
 
-        threading.Thread(target=read, args=(self._proc.stdout, self._answers), daemon=True).start()
+        self._reader = threading.Thread(target=read, args=(self._proc.stdout, self._answers), daemon=True)
+        self._reader.start()
 
     def _ask(self, ask, **of):
         """What the decider answers when asked `ask` of what is in `of`: a `sentence`, a
         `model`, the `latex` of letters. Raises `ValueError` with what it says is wrong with
         the sentence or the model as written, and `TimeoutError` if it takes longer than the
         timeout: it is killed then, and started again."""
-        self._proc.stdin.write(json.dumps({"ask": ask, **of}, ensure_ascii=False) + "\n")
+        self._proc.stdin.write(json.dumps({"ask": ask, "rules": self.rules, **of}, ensure_ascii=False) + "\n")
         self._proc.stdin.flush()
         try:
             answer = self._answers.get(timeout=self._timeout)
@@ -165,7 +194,9 @@ class Decider:
         are taken to be true and provable: the conditional to it from their conjunction and
         the box of that, so `(p ∧ □p) → q` from `p` to `q`. Where the premises and the
         conclusion have boxes of several systems, the conjunction is boxed for each of them:
-        the premises are provable in each. With no premises, it is `conclusion`. It is the
+        the premises are provable in each. With no premises, it is `conclusion`. Without the
+        rule `transitive`, what is provable is not provably provable, so the conjunction is
+        boxed again and again, as deep as the boxes of the sentences are. It is the
         sentence that `follows` decides, for what else is to be asked of it: the models of
         its open branches, or a model of its negation on a frame."""
         return self._ask("argument", premises=list(premises), sentence=conclusion)
@@ -224,6 +255,13 @@ class Decider:
         tableau closes. Each is a countermodel: `sentence` is not `satisfied` by it."""
         return self._ask("models_lean", sentence=sentence)
 
+    def countermodel(self, sentence):
+        """The model that the first open branch of the tableau for `sentence` describes, from
+        the left, as a Lean term, or `None` if the tableau closes: the first of `models_lean`,
+        with no more of the tableau built than `closed` has built. So a sentence whose tableau
+        is too large for its models to be listed can have one all the same."""
+        return self._ask("model_lean", sentence=sentence)
+
     def satisfied(self, sentence, model):
         """Whether `sentence` holds in `model`, at its first world. A model is a Lean term of
         the decider's type `Tableau.Model`, a world and the worlds below it:
@@ -247,6 +285,23 @@ class Decider:
         doesn't parse, if Lean doesn't read the model, or if it has a letter that isn't one or
         something in an order that isn't a boxed formula."""
         return self._ask("satisfied", sentence=sentence, model=model)
+
+    def breaks(self, sentence, model):
+        """The rules that are off that `model` breaks, as this `Decider` reads it: a dict from
+        the name of each such rule to what the model has that the rule excludes, a sentence
+        about its worlds, `w₀` the first and the others numbered on from it, each before the
+        worlds below it. It is empty for a model that breaks none, and for any model if every
+        rule is on, since `satisfied` doesn't take a model that breaks a rule that is on.
+
+        `transitive` is broken by a world that sees a world that sees a third, which it doesn't
+        see; `loeb` by a world with a `back`; `persistent` by a comparison that holds at a
+        world and not at one it sees; `acyclic` by comparisons at a world that go round in a
+        circle; and `total` by a comparison that fails at a world where its first formula
+        holds, and its converse fails too. The comparisons looked at for `total` are those of
+        `sentence` and those written in the model. So a countermodel that a `Decider` with
+        rules off gives for a theorem is asked which of them it breaks: one at least, since the
+        sentence is a theorem with them on. Raises `ValueError` as `satisfied` does."""
+        return self._ask("breaks", sentence=sentence, model=model)
 
     def model_on(self, sentence, frame):
         """A model of `sentence` on the frame of `frame`, as a Lean term, or `None` if the frame

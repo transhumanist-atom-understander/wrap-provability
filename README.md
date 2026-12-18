@@ -268,6 +268,9 @@ with Decider("/path/to/decide-provability", loeb=False) as k4:
 | `total` | of two boxed formulas, one of which holds, one is witnessed first, or both together | a comparison and its converse can both fail where its first formula holds |
 | `acyclic` | no boxed formulas are each witnessed before the other | comparisons at a world can go round in a circle |
 
+[`docs/rulesets.tex`](docs/rulesets.tex) sets each of these out as a rule, its premises over its
+conclusion, with what there is without it; `pdflatex docs/rulesets.tex` typesets it.
+
 Without `loeb` the logic is K4, and without `transitive` as well, K. Without `transitive`
 alone it is no logic of models: Löb's axiom has transitivity follow, so the rules are GL's
 with one missing, and what they don't prove may be a theorem all the same.
@@ -383,7 +386,8 @@ stopped; and that whether the tableau closes is known all the same, at its first
 non-theorem on each of its countermodels, as a frame with letters and orders given, which must
 be found, and of each theorem on a few frames, where there must be none.
 
-`tests/test_rules.py` is about the rules that can be turned off: theorems that need each, K4
+`tests/test_rules.py` is about the rules that can be turned off: theorems that need each, the
+rules as `docs/rulesets.tex` has them, K4
 and its models with worlds that see themselves, comparisons that are written, and every
 sentence of the three lists asked of each weaker logic, which must prove no more, and whose
 models must be models as it reads them, breaking a rule that is off if the sentence is a

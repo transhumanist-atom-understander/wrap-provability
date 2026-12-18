@@ -208,3 +208,41 @@ def test_model_on_a_frame_with_rules_off(weaker):
     assert weaker["not acyclic"].model_on("p", "{}") == '{ letters := ["p"] }'
     with pytest.raises(ValueError, match="rules for comparisons"):
         weaker["not acyclic"].model_on("□p ≺ □q", "{}")
+
+
+# The rules of `docs/rulesets.tex`: premises, a conclusion, and the rulesets that each needs,
+# with which off, and the others on, it fails.
+DOCUMENTED = [
+    (["□p"], "□□p", ["transitive"]),
+    (["□(□p → p)"], "□p", ["loeb"]),
+    (["□p ≺ □q"], "□(□p ≺ □q)", ["persistent"]),
+    (["□p ≼ □q"], "□(□p ≼ □q)", ["persistent"]),
+    (["□p", "¬(□p ≺ □q)"], "□q ≼ □p", ["total"]),
+    (["□p", "¬(□p ≼ □q)"], "□q ≺ □p", ["total"]),
+    (["□p", "¬□q"], "□p ≺ □q", ["total"]),
+    (["◇⊤"], "□⊤ ≺ □⊥", ["total"]),
+    (["□p ≺ □q", "□q ≼ □p"], "⊥", ["acyclic"]),
+    (["□p ≺ □p"], "⊥", ["acyclic"]),
+    (["□p ≺ □q", "□q ≼ □r", "□r ≼ □p"], "⊥", ["acyclic"]),
+    (["□p ≺ □q"], "□p ≼ □q", ["total", "acyclic"]),
+    (["□p ≺ □q", "□q ≺ □r"], "□p ≺ □r", ["total", "acyclic"]),
+    (["◇(□p ≺ □q)", "□q"], "□p ≺ □q", ["persistent", "total", "acyclic"]),
+    (["□(p → q)", "□p"], "□q", []),
+    (["□p ≺ □q"], "□p", []),
+    (["□p ≼ □q"], "□p", []),
+]
+
+
+def test_the_rules_as_they_are_documented(decider):
+    """The premises are true at the first world, not provable, so it is `closed` that is asked."""
+    sentences = [(f"({' ∧ '.join(f'({p})' for p in premises)}) → ({conclusion})", needs)
+                 for premises, conclusion, needs in DOCUMENTED]
+    for sentence, needs in sentences:
+        assert decider.closed(sentence), sentence
+    for rule in Decider.RULES:
+        with Decider(os.environ["DECIDE_PROVABILITY"], **{rule: False}) as without:
+            for sentence, needs in sentences:
+                assert without.closed(sentence) == (rule not in needs), (rule, sentence)
+    with Decider(os.environ["DECIDE_PROVABILITY"], **dict.fromkeys(Decider.RULES, False)) as k:
+        for sentence, needs in sentences:
+            assert k.closed(sentence) == (not needs), sentence

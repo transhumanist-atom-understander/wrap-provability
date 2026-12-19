@@ -99,4 +99,4 @@ def test_tex(decider, sentence):
     there are models to draw just when the tableau doesn't close."""
     decider.sentence_tex(sentence)
     decider.tex(sentence)
-    assert bool(decider.models_tex(sentence)) == (not decider.closed(sentence))
+    assert bool(list(decider.models_tex(sentence))) == (not decider.closed(sentence))

@@ -210,7 +210,7 @@ def test_model_on_a_frame_with_rules_off(weaker):
         weaker["not acyclic"].model_on("□p ≺ □q", "{}")
 
 
-# The rules of `docs/rulesets.tex`: premises, a conclusion, and the rulesets that each needs,
+# What the rulesets prove: premises, a conclusion, and the rulesets that each needs,
 # with which off, and the others on, it fails.
 DOCUMENTED = [
     (["□p"], "□□p", ["transitive"]),

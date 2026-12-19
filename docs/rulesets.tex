@@ -1,320 +1,75 @@
 \documentclass[11pt]{article}
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.8in]{geometry}
 \usepackage{amsmath,amssymb}
-\usepackage{booktabs}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta, positioning}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.6em}
+\pagestyle{empty}
 
-% The wrapper's sentences are written as they are typed, so their characters are given here.
-\DeclareUnicodeCharacter{25A1}{\ensuremath{\Box}}
-\DeclareUnicodeCharacter{227A}{\ensuremath{\prec}}
-\DeclareUnicodeCharacter{227C}{\ensuremath{\preccurlyeq}}
-\DeclareUnicodeCharacter{2227}{\ensuremath{\land}}
-\DeclareUnicodeCharacter{2192}{\ensuremath{\to}}
-\DeclareUnicodeCharacter{2080}{\ensuremath{{}_0}}
-\DeclareUnicodeCharacter{2081}{\ensuremath{{}_1}}
-\DeclareUnicodeCharacter{2082}{\ensuremath{{}_2}}
-
-% Notation, as in the tableau notebook: a rule is its premises over its conclusion, with the
-% logic that has it to the left. The premises are true at the world the rule is applied at.
-\newcommand{\lgc}[1]{\mathrm{#1}}
-\newcommand{\Rm}{\lgc{R}^-}
-\newcommand{\rul}[3]{#1\ \vdash\ \dfrac{\begin{array}{c}#2\end{array}}{#3}}
-\newcommand{\norul}[3]{#1\ \nvdash\ \dfrac{\begin{array}{c}#2\end{array}}{#3}}
-% The comparisons: witnessed before, and witnessed no later.
-\newcommand{\bef}{<}
-\newcommand{\nol}{\le}
-\renewcommand{\arg}[1]{\texttt{#1}}
-\newcommand{\without}[1]{\Rm - \arg{#1}}
-% A model, drawn as in the notebook: worlds, what holds at each, and what each sees.
-\tikzset{world/.style={inner sep=3pt}, sees/.style={-{Stealth[length=5pt]}}}
-
-\title{The rulesets of the decider}
-\author{}
-\date{}
+% A rule that doesn't branch: the lines it is applied to, over the lines it adds.
+\newcommand{\rul}[2]{\dfrac{\begin{gathered}#1\end{gathered}}{\begin{gathered}#2\end{gathered}}}
+% A rule that branches: the lines it is applied to, then a branch for each of the last two.
+\newcommand{\branch}[3]{\begin{tikzpicture}[baseline=(top.base), inner sep=2pt]
+  \node (top) {$\begin{gathered}#1\end{gathered}$};
+  \node (left) at (-1.9, -1.3) {$#2$};
+  \node (right) at (1.9, -1.3) {$#3$};
+  \draw ([yshift=-1pt]top.south) -- ([yshift=1pt]left.north);
+  \draw ([yshift=-1pt]top.south) -- ([yshift=1pt]right.north);
+\end{tikzpicture}}
+\newcommand{\ruleset}[1]{\medskip\textbf{\texttt{#1}}}
+\newcommand{\rules}[1]{\[\begin{array}{c@{\qquad\qquad}c@{\qquad\qquad}c}#1\end{array}\]}
 
 \begin{document}
-\maketitle
 
-A \arg{Decider} has five rulesets, each a boolean argument that is on unless it is given as
-\arg{False}:
+{\Large\bfseries The tableau rules of each ruleset}
 
-\begin{center}
-\arg{Decider(project, transitive=True, loeb=True, persistent=True, total=True, acyclic=True)}
-\end{center}
+\medskip
+{\small\texttt{Decider(project, transitive=True, loeb=True, persistent=True, total=True, acyclic=True)}}
 
-With all five on it decides $\Rm$, and $\lgc{GL}$ for a sentence with no comparison. With one
-off it decides a weaker logic. What its tableaux close for is proved without that ruleset, and
-what their open branches describe is what the ruleset is there to exclude.
+\bigskip
 
-\section*{Notation}
+\ruleset{always on}
+\rules{
+  \rul{irj \\ \Box P,\ i}{P,\ j}
+  &
+  \rul{\lnot\Box P,\ i}{irj \\ \lnot P,\ j}\ \ j \text{ new}
+  &
+  \rul{\Box P < \Box Q,\ i}{\Box P,\ i}
+  \quad
+  \rul{\Box P \leq \Box Q,\ i}{\Box P,\ i}
+}
 
-A rule is written with its premises over its conclusion and the logic that has it on the left:
-\[ \rul{\lgc{K}}{\Diamond\top \to \Box P}{\Box P} \]
-says that the tableau closes, in $\lgc{K}$, for the premises and the negated conclusion at
-world $0$, and $\nvdash$ that it doesn't. The premises are true, not provable, unless they are
-written with a box. $\Box P \bef \Box Q$ says that $\Box P$ is witnessed before $\Box Q$ is,
-and $\Box P \nol \Box Q$ that it is witnessed and $\Box Q$ is not witnessed before it: in the
-wrapper, \arg{□p ≺ □q} and \arg{□p ≼ □q}. A model is drawn with $w_0 \Vdash P$ for what holds
-at a world and an arrow to each world that it sees.
+\ruleset{transitive}
+\rules{ \rul{irj \\ jrk}{irk} }
 
-The logics are named by the rulesets that are on:
+\ruleset{loeb}
+\rules{ \rul{\lnot\Box P,\ i}{irj \\ \lnot P,\ j \\ \Box P,\ j}\ \ j \text{ new} }
 
-\begin{center}
-\begin{tabular}{ll}
-\toprule
-$\lgc{K}$ & none \\
-$\lgc{K4}$ & \arg{transitive} \\
-$\lgc{GL}$ & \arg{transitive}, \arg{loeb} \\
-$\Rm$ & all five \\
-$\without{acyclic}$ & all but \arg{acyclic}, and so on \\
-\bottomrule
-\end{tabular}
-\end{center}
+\ruleset{persistent}
+\rules{
+  \rul{irj \\ \Box P < \Box Q,\ i}{\Box P < \Box Q,\ j}
+  &
+  \rul{irj \\ \Box P \leq \Box Q,\ i}{\Box P \leq \Box Q,\ j}
+}
 
-\section*{What is always on}
+\ruleset{total}
+\rules{
+  \branch{\lnot(\Box P < \Box Q),\ i}{\lnot\Box P,\ i}{\Box Q \leq \Box P,\ i}
+  &
+  \branch{\lnot(\Box P \leq \Box Q),\ i}{\lnot\Box P,\ i}{\Box Q < \Box P,\ i}
+}
 
-The rules of $\lgc{K}$, and that the first formula of a comparison holds. No argument turns
-these off.
-\[
-\rul{\lgc{K}}{\Box(P \to Q) \\ \Box P}{\Box Q}
-\qquad
-\rul{\lgc{K}}{\Box P \bef \Box Q}{\Box P}
-\qquad
-\rul{\lgc{K}}{\Box P \nol \Box Q}{\Box P}
-\]
-Nothing else is known of a comparison in $\lgc{K}$: there it is a sentence letter that has
-$\Box P$ follow. Not even that before is no later:
-\[ \norul{\lgc{K}}{\Box P \bef \Box Q}{\Box P \nol \Box Q} \]
+\ruleset{acyclic}
+\rules{
+  \rul{\Box P_1 < \Box P_2,\ i \\ \Box P_2 \leq \Box P_3,\ i \\ \vdots \\ \Box P_n \leq \Box P_1,\ i}{\otimes}
+  \ \ \text{each } \leq \text{ or } <
+}
 
-\section{\arg{transitive}: axiom 4}
-
-\[ \rul{\lgc{K4}}{\Box P}{\Box\Box P} \qquad\qquad \norul{\lgc{K}}{\Box P}{\Box\Box P} \]
-
-In the tableau it is the rule that a world sees what the worlds it sees see: $irj$ and $jrk$
-give $irk$. Without it a world sees the worlds just below it and no others, and that is how a
-model is then read:
-
-\begin{center}
-\begin{tikzpicture}[node distance=9mm]
-  \node[world] (w0) {$w_0 \Vdash \Box P,\ \lnot\Box\Box P$};
-  \node[world, below=of w0] (w1) {$w_1 \Vdash P$};
-  \node[world, below=of w1] (w2) {$w_2 \Vdash \lnot P$};
-  \draw[sees] (w0) -- (w1);
-  \draw[sees] (w1) -- (w2);
-\end{tikzpicture}
-\end{center}
-
-\begin{verbatim}
->>> k = Decider(project, transitive=False, loeb=False)
->>> k.countermodel("□p → □□p")
-{ sees := [
-  { letters := ["p"], sees := [
-    {} ] } ] }
->>> k.breaks("□p → □□p", _)
-{'transitive': "w₀ sees w₁, which sees w₂, and w₀ doesn't see w₂"}
-\end{verbatim}
-
-What is provable is then not provably provable. So \arg{argument}, which has the premises of
-\arg{follows} provable, boxes them as deep as the boxes of the sentences go: from \arg{p} to
-\arg{□□q} it is \arg{(p ∧ (□p ∧ □□p)) → □□q}, where with \arg{transitive} it is
-\arg{(p ∧ □p) → □□q}.
-
-Turn \arg{loeb} off with it. With \arg{loeb} on and \arg{transitive} off the rules are those of
-$\lgc{GL}$ with one missing, which is no logic of models: L\"ob's axiom has axiom 4 follow, so
-what such a tableau closes for is a theorem of $\lgc{GL}$, and what it doesn't close for may
-be one too. It still closes for L\"ob's theorem, and not for axiom 4.
-
-\section{\arg{loeb}: L\"ob's rule}
-
-\[ \rul{\lgc{GL}}{\Box(\Box P \to P)}{\Box P} \qquad\qquad \norul{\lgc{K4}}{\Box(\Box P \to P)}{\Box P} \]
-
-In the tableau it is one line of the rule for $\lnot\Box P$: the world that the rule starts
-has $\Box P$ as well as $\lnot P$.
-\[ \lnot\Box P,\ i \quad\Longrightarrow\quad irj, \qquad \lnot P,\ j, \qquad \Box P,\ j \]
-So a branch can't go on finding $\lnot P$ further and further down, and no world sees itself.
-Without it one can, and a model has that as a \arg{back}: \arg{back := 1} for a world that sees
-itself, \arg{back := 2} for one that sees the world just above it, and so on up.
-
-\begin{center}
-\begin{tikzpicture}[node distance=9mm]
-  \node[world] (w0) {$w_0 \Vdash \Box(\Box P \to P),\ \lnot\Box P$};
-  \node[world, below=of w0] (w1) {$w_1 \Vdash \lnot P,\ \lnot\Box P$};
-  \draw[sees] (w0) -- (w1);
-  \draw[sees] (w1) edge[loop right, looseness=6] (w1);
-\end{tikzpicture}
-\end{center}
-
-\begin{verbatim}
->>> k4 = Decider(project, loeb=False)
->>> k4.countermodel("□(□p → p) → □p")
-{ sees := [
-  { back := 1 } ] }
->>> k4.breaks("□(□p → p) → □p", _)
-{'loeb': 'w₁ sees itself'}
-\end{verbatim}
-
-With \arg{transitive}, a world that sees a world above it sees all that that one sees. The
-worlds from that one down to it then see each other, and the same boxed formulas hold at all
-of them. A tableau without L\"ob's rule would not end, so a line $\lnot\Box P, i$ starts no
-world where $i$ or a world above it will do for one; that is where a \arg{back} comes from.
-
-\section{\arg{persistent}: a comparison that holds is provable}
-
-\[
-\rul{\Rm}{\Box P \bef \Box Q}{\Box(\Box P \bef \Box Q)}
-\qquad\qquad
-\norul{\without{persistent}}{\Box P \bef \Box Q}{\Box(\Box P \bef \Box Q)}
-\]
-and the same for $\nol$. A search that has found one proof before another has provably done
-so. In the tableau, a comparison at a world is put at every world that world sees.
-
-Without it a comparison can hold at a world and fail at one that it sees. Where a ruleset for
-comparisons is off, the comparisons that hold at a world are written among its \arg{letters},
-and the others fail there:
-
-\begin{center}
-\begin{tikzpicture}[node distance=9mm]
-  \node[world] (w0) {$w_0 \Vdash \Box P \bef \Box Q$};
-  \node[world, below=of w0] (w1) {$w_1 \Vdash P,\ \Box Q \nol \Box P$};
-  \draw[sees] (w0) -- (w1);
-\end{tikzpicture}
-\end{center}
-
-\begin{verbatim}
->>> d = Decider(project, persistent=False)
->>> d.countermodel("□p ≺ □q → □(□p ≺ □q)")
-{ letters := ["□p ≺ □q"], sees := [
-  { letters := ["p", "□q ≼ □p"] } ] }
->>> d.breaks("□p ≺ □q → □(□p ≺ □q)", _)
-{'persistent': '□p ≺ □q holds at w₀ and not at w₁, which w₀ sees'}
-\end{verbatim}
-
-\section{\arg{total}: one of them comes first}
-
-\[
-\rul{\Rm}{\Box P \\ \lnot(\Box P \bef \Box Q)}{\Box Q \nol \Box P}
-\qquad\qquad
-\rul{\Rm}{\Box P \\ \lnot(\Box P \nol \Box Q)}{\Box Q \bef \Box P}
-\]
-Of two boxed formulas, one of which holds, one is witnessed first, or they are witnessed
-together. In the tableau it is how a comparison fails: its first formula doesn't hold, or its
-converse does.
-\[ \lnot(\Box P \bef \Box Q),\ i \quad\Longrightarrow\quad \lnot\Box P,\ i \ \ \Big|\ \ \Box Q \nol \Box P,\ i \]
-The order axiom of the notebook, that true comes before false, is this ruleset and no other:
-\[
-\rul{\Rm}{\Box P \\ \lnot\Box Q}{\Box P \bef \Box Q}
-\qquad\qquad
-\norul{\without{total}}{\Box P \\ \lnot\Box Q}{\Box P \bef \Box Q}
-\]
-so that $\Rm \vdash \Diamond\top \to \Box\top \bef \Box\bot$, and without \arg{total} it
-doesn't. What there is without it is a world where a formula is proved and stands in no order
-to another: a search that found a proof and did nothing about it.
-
-\begin{center}
-\begin{tikzpicture}[node distance=9mm]
-  \node[world] (w0) {$w_0 \Vdash \Box P,\ \lnot\Box Q,\ \lnot(\Box P \bef \Box Q)$};
-  \node[world, below=of w0] (w1) {$w_1 \Vdash P,\ \lnot Q$};
-  \draw[sees] (w0) -- (w1);
-\end{tikzpicture}
-\end{center}
-
-\begin{verbatim}
->>> d = Decider(project, total=False)
->>> d.countermodel("□p ∧ ¬□q → □p ≺ □q")
-{ sees := [
-  { letters := ["p"] } ] }
->>> d.breaks("□p ∧ ¬□q → □p ≺ □q", _)
-{'total': 'at w₀, □p holds, and neither □p ≺ □q nor □q ≼ □p does'}
-\end{verbatim}
-
-\section{\arg{acyclic}: they can't both be first}
-
-\[
-\rul{\Rm}{\Box P \bef \Box Q \\ \Box Q \nol \Box P}{\bot}
-\qquad\qquad
-\norul{\without{acyclic}}{\Box P \bef \Box Q \\ \Box Q \nol \Box P}{\bot}
-\]
-and likewise for a circle of any length through one $\bef$:
-$\Box P \bef \Box Q$, $\Box Q \nol \Box R$, $\Box R \nol \Box P$; and for one of length one,
-$\Box P \bef \Box P$. In the tableau it is no rule that adds a line but a way for a branch to
-close: on comparisons at one world that go round.
-
-\begin{center}
-\begin{tikzpicture}
-  \node[world] (w0) {$w_0 \Vdash \Box P \bef \Box Q,\ \Box Q \bef \Box P$};
-\end{tikzpicture}
-\end{center}
-
-\begin{verbatim}
->>> d = Decider(project, acyclic=False)
->>> d.countermodel("¬(□p ≺ □q ∧ □q ≺ □p)")
-{ letters := ["□p ≺ □q", "□q ≺ □p"] }
->>> d.breaks("¬(□p ≺ □q ∧ □q ≺ □p)", _)
-{'acyclic': 'at w₀, □p ≺ □q, □q ≺ □p go round in a circle'}
-\end{verbatim}
-
-\section*{What takes more than one}
-
-That a comparison is an order takes \arg{total} and \arg{acyclic} together. Each of these
-fails with either off, and holds without \arg{persistent}:
-\[
-\rul{\Rm}{\Box P \bef \Box Q}{\Box P \nol \Box Q}
-\qquad\qquad
-\rul{\Rm}{\Box P \bef \Box Q \\ \Box Q \bef \Box R}{\Box P \bef \Box R}
-\]
-And where a comparison started takes all three. If $\Box Q$ is proved already, $\Box P$ can't
-still be proved before it:
-\[ \rul{\Rm}{\Diamond(\Box P \bef \Box Q) \\ \Box Q}{\Box P \bef \Box Q} \]
-which fails with any one of \arg{persistent}, \arg{total} and \arg{acyclic} off. The tableau
-has it as a rule of its own, on when the three are: a comparison at a world is traced back to
-the world that started it, where it held already or its second formula didn't.
-
-\begin{center}
-\begin{tabular}{lccccc}
-\toprule
- & \arg{transitive} & \arg{loeb} & \arg{persistent} & \arg{total} & \arg{acyclic} \\
-\midrule
-$\Box P \,/\, \Box\Box P$ & $\bullet$ & & & & \\
-$\Box(\Box P \to P) \,/\, \Box P$ & & $\bullet$ & & & \\
-$\Box P \bef \Box Q \,/\, \Box(\Box P \bef \Box Q)$ & & & $\bullet$ & & \\
-$\Box P,\ \lnot\Box Q \,/\, \Box P \bef \Box Q$ & & & & $\bullet$ & \\
-$\Box P \bef \Box Q,\ \Box Q \nol \Box P \,/\, \bot$ & & & & & $\bullet$ \\
-$\Box P \bef \Box Q \,/\, \Box P \nol \Box Q$ & & & & $\bullet$ & $\bullet$ \\
-$\Box P \bef \Box Q,\ \Box Q \bef \Box R \,/\, \Box P \bef \Box R$ & & & & $\bullet$ & $\bullet$ \\
-$\Diamond(\Box P \bef \Box Q),\ \Box Q \,/\, \Box P \bef \Box Q$ & & & $\bullet$ & $\bullet$ & $\bullet$ \\
-\bottomrule
-\end{tabular}
-\end{center}
-A dot is a ruleset that the rule needs: with it off, and the others on, the rule fails.
-
-\section*{How a model is read}
-
-A model is a Lean term, and it is read by the rulesets that are on.
-
-\begin{itemize}
-\item With all five on, or all but \arg{loeb}, a world has an \arg{order} for the boxed
-  formulas that first hold there, and a comparison holds as its two formulas came to hold on
-  the way down. Every such term is a model.
-\item Without \arg{transitive}, a world sees the worlds just below it and no others.
-\item Without \arg{loeb}, a world can have a \arg{back}.
-\item Without \arg{transitive}, or without any one of \arg{persistent}, \arg{total} and
-  \arg{acyclic}, the comparisons that hold at a world are written among its \arg{letters}, as
-  in a sentence, and an \arg{order} says nothing. It is transitivity that has a boxed formula
-  hold from one world on down, which is what an order is of.
-\end{itemize}
-
-With the comparisons written, what an open branch gives is a description more than a model.
-It has the comparisons that the branch has at each world, and one that the branch asks
-nothing of is not written, and fails. So \arg{satisfied}, which raises \arg{ValueError} for a
-model that breaks a ruleset that is on, doesn't look for \arg{total}. \arg{breaks} gives the
-rulesets that are off that a model breaks, and there it counts as holding what the rulesets
-that are on have follow from what is written. A countermodel of a theorem of $\Rm$, from a
-\arg{Decider} with rulesets off, breaks one of them at least.
-
-\arg{model\_on} looks for comparisons only with \arg{transitive} and the three rulesets for
-comparisons on, and for a sentence without comparisons under any.
+\ruleset{persistent\textrm{,} total \textrm{and} acyclic \textrm{together}}
+\rules{
+  \branch{irj \\ \Box P < \Box Q,\ j}{\Box P < \Box Q,\ i}{\lnot\Box Q,\ i}
+  &
+  \branch{irj \\ \Box P \leq \Box Q,\ j}{\Box P \leq \Box Q,\ i}{\lnot\Box Q,\ i}
+}
+\centerline{$i$ the world that started $j$}
 
 \end{document}

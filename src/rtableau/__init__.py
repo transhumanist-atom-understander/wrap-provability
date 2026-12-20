@@ -245,6 +245,8 @@ class Decider:
         Lean term, a model as `satisfied` and `model_tex` take one: an iterator, the branches
         from left to right, with one model for branches that describe the same, and none if
         the tableau closes. Each is a countermodel: `sentence` is not `satisfied` by it.
+        Worlds just below a world that are written the same, all the way down, are given as
+        one: the same sentences hold.
 
         The iterator is lazy. The tableau is built as far as its next open branch when the
         next model is taken, and no further, so the first comes as fast as `closed` does, and

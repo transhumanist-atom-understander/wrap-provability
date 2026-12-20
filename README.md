@@ -37,7 +37,8 @@ open branch when the next model is taken, and no further. So the first comes as 
 `next(models, None)` for one, `itertools.islice(models, 5)` for five, `list(models)` for all.
 The timeout is for each. Other methods can be called while models are still to come, and the
 decider keeps its place; of two such iterators taken from in turn it keeps one place, and
-builds again for the other, so finish one first.
+builds again for the other, so finish one first. Worlds just below a world that are written
+the same are given as one.
 
 ```python
     for model in d.models_lean("□p ∧ □q → □(p ∧ q) ≼ □p"):   # Lean terms: here, one

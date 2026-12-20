@@ -124,3 +124,13 @@ def test_lazy_parse_error(decider):
     for ask in decider.models_lean, decider.models_tex:
         with pytest.raises(ValueError):
             ask("□(p")
+
+
+def test_worlds_written_the_same_are_one(decider):
+    """The tableau has two worlds below the first where `p` holds and nothing else is said: the
+    model has one. The same sentences hold in it."""
+    sentence = "¬(◇p ∧ ◇p ∧ ◇⊤) ∨ ◇q"
+    models = list(decider.models_lean(sentence))
+    assert models == ['{ sees := [\n  { letters := ["p"] },\n  {} ] }']
+    assert not decider.satisfied(sentence, models[0])
+    assert list(decider.models_tex(sentence)) == [decider.model_tex(models[0])]

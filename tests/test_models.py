@@ -126,11 +126,13 @@ def test_lazy_parse_error(decider):
             ask("□(p")
 
 
-def test_worlds_written_the_same_are_one(decider):
-    """The tableau has two worlds below the first where `p` holds and nothing else is said: the
-    model has one. The same sentences hold in it."""
+def test_models_have_no_more_than_they_need(decider):
+    """The tableau has two worlds below the first where `p` holds and one where nothing is
+    said. One where `p` holds is enough for the sentence to fail."""
     sentence = "¬(◇p ∧ ◇p ∧ ◇⊤) ∨ ◇q"
     models = list(decider.models_lean(sentence))
-    assert models == ['{ sees := [\n  { letters := ["p"] },\n  {} ] }']
+    assert models == ['{ sees := [\n  { letters := ["p"] } ] }']
     assert not decider.satisfied(sentence, models[0])
+    assert decider.satisfied(sentence, "{}") and decider.satisfied(sentence, "{ sees := [{}] }")
     assert list(decider.models_tex(sentence)) == [decider.model_tex(models[0])]
+    assert list(decider.models_lean("p ∨ ¬q")) == ['{ letters := ["q"] }']

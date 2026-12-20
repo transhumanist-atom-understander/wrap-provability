@@ -106,6 +106,7 @@ class Decider:
     def _start(self):
         """Runs the decider, with a thread that reads what it answers: reading is what can't
         be given a timeout, and taking from a queue can."""
+        self._stream = None   # the models that the decider is in the middle of giving, if any
         self._proc = subprocess.Popen([self._decider], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
         self._answers = queue.Queue()
 
@@ -124,6 +125,28 @@ class Decider:
         `model`, the `latex` of letters. Raises `ValueError` with what it says is wrong with
         the sentence or the model as written, and `TimeoutError` if it takes longer than the
         timeout: it is killed then, and started again."""
+        return self._answer(ask, **of)["ok"]
+
+    def _each(self, ask, **of):
+        """What the decider answers to `ask`, where that is things given one at a time: each as
+        it is taken, the decider working out no more than has been taken. The decider keeps its
+        place in the last such thing it was asked for, whatever else it is asked meanwhile; if
+        it was asked for another, or was stopped, it is asked again for the ones not yet given."""
+        this, given = object(), 0
+        while True:
+            if self._stream is this:
+                answer = self._answer("next")
+            else:
+                self._stream = this
+                answer = self._answer(ask, skip=given, **of)
+            if "done" in answer:
+                self._stream = None
+                return
+            given += 1
+            yield answer["ok"]
+
+    def _answer(self, ask, **of):
+        """The decider's answer to `ask`, as it gives it: with `ok`, or `done`."""
         self._proc.stdin.write(json.dumps({"ask": ask, **of}, ensure_ascii=False) + "\n")
         self._proc.stdin.flush()
         try:
@@ -139,7 +162,7 @@ class Decider:
         answer = json.loads(answer)
         if "error" in answer:
             raise ValueError(answer["error"])
-        return answer["ok"]
+        return answer
 
     def _latex(self, letters):
         """What LaTeX has for each of the sentence letters `letters`, with their Greek letters
@@ -212,17 +235,31 @@ class Decider:
 
     def models_tex(self, sentence):
         """The models that the open branches of the tableau for `sentence` describe, each as a
-        tree of the LaTeX package `forest`, as `model_tex` gives it: a list, the branches from
-        left to right, with one model for branches that describe the same, and empty if the
-        tableau closes. They are the models of `models_lean`, in that order."""
-        return [model.strip() for model in self._tex("models_tex", sentence)]
+        tree of the LaTeX package `forest`, as `model_tex` gives it: an iterator, lazy as that
+        of `models_lean` is, and of the same models in the same order."""
+        latex = self._latex(self._ask("letters", sentence=sentence))
+        return (model.strip() for model in self._each("models_tex", sentence=sentence, latex=latex))
 
     def models_lean(self, sentence):
         """The models that the open branches of the tableau for `sentence` describe, each as a
-        Lean term, a model as `satisfied` and `model_tex` take one: a list, the branches from
-        left to right, with one model for branches that describe the same, and empty if the
-        tableau closes. Each is a countermodel: `sentence` is not `satisfied` by it."""
-        return self._ask("models_lean", sentence=sentence)
+        Lean term, a model as `satisfied` and `model_tex` take one: an iterator, the branches
+        from left to right, with one model for branches that describe the same, and none if
+        the tableau closes. Each is a countermodel: `sentence` is not `satisfied` by it.
+        Each is given without what it can do without: worlds, letters and orders are taken
+        from it for as long as `sentence` still fails in it.
+
+        The iterator is lazy. The tableau is built as far as its next open branch when the
+        next model is taken, and no further, so the first comes as fast as `closed` does, and
+        a tableau too large to finish gives the models it comes to: `next(models, None)` for
+        one, `itertools.islice(models, 5)` for five, `list(models)` for all. Each is given the
+        timeout, and `TimeoutError` is raised from the iterator, which is then done. Anything
+        else can be asked of the `Decider` while models are still to come, as each is checked
+        with `satisfied`, at no cost. But the decider keeps its place in one tableau only: of
+        two iterators taken from in turn, each has it build its tableau again up to where it
+        was, at every step, so finish one first. Raises `ValueError` if the sentence doesn't
+        parse, here and not from the iterator."""
+        self._ask("letters", sentence=sentence)   # so that it is here that it doesn't parse
+        return self._each("models_lean", sentence=sentence)
 
     def satisfied(self, sentence, model):
         """Whether `sentence` holds in `model`, at its first world. A model is a Lean term of

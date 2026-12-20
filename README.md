@@ -14,7 +14,7 @@ with Decider("/path/to/decide-provability") as d:
     print(d.tex(parikh))               # the tableau as a prooftree of the LaTeX package prooftrees
     print(d.sentence_tex(parikh))      # the sentence in LaTeX
     print(d.lean(parikh))              # the tableau as a Lean file
-    d.models_lean("□p → p")            # ['{}']: the models of its open branches, as Lean terms
+    list(d.models_lean("□p → p"))      # ['{}']: the models of its open branches, as Lean terms
     d.satisfied("□p → p", "{}")        # False: the sentence fails in a model, so it is not a theorem
     d.model_on("¬(□p → p)", "{}")      # '{}': a model of the sentence on a frame, here of one world
 ```
@@ -29,9 +29,16 @@ takes to know that it doesn't close: a sentence that is not a theorem is often k
 long before its tableau would be done.
 
 A tableau that doesn't close has open branches, and each describes a countermodel.
-`models_lean` gives them as a list, from the leftmost branch to the rightmost, with one model
-for branches that describe the same, and `models_tex` draws them, in that order. The list is
-empty if the tableau closes.
+`models_lean` gives them as an iterator, from the leftmost branch to the rightmost, with one
+model for branches that describe the same, and `models_tex` draws them, in that order. There
+are none if the tableau closes. The iterator is lazy: the tableau is built as far as its next
+open branch when the next model is taken, and no further. So the first comes as fast as
+`closed` answers, and a tableau too large to finish gives the models it comes to:
+`next(models, None)` for one, `itertools.islice(models, 5)` for five, `list(models)` for all.
+The timeout is for each. Other methods can be called while models are still to come, and the
+decider keeps its place; of two such iterators taken from in turn it keeps one place, and
+builds again for the other, so finish one first. Each model is given without the worlds,
+letters and orders that it can do without and still be a countermodel.
 
 ```python
     for model in d.models_lean("□p ∧ □q → □(p ∧ q) ≼ □p"):   # Lean terms: here, one
@@ -264,7 +271,7 @@ provable and it fails, or one of those on a frame.
 
 ```python
     d.argument(["p"], "q")                                # '(p ∧ □p) → q'
-    d.models_lean(d.argument(["p"], "q"))                 # ['{ letters := ["p"] }']
+    list(d.models_lean(d.argument(["p"], "q")))           # ['{ letters := ["p"] }']
     d.model_on(f"¬({d.argument(['p'], 'q')})", "{ sees := [{}] }")   # p at both worlds, q at neither
 ```
 

@@ -48,7 +48,8 @@ def test_after_a_timeout():
         # next is answered: nothing is left of what was stopped.
         for ask in d.lean, d.models_lean, d.models_tex, d.tex:
             try:
-                ask(SLOW)
+                for _ in ask(SLOW):   # the models are worked out as they are taken
+                    pass
             except TimeoutError:
                 pass
             assert d.closed("□(□p → p) → □p")
